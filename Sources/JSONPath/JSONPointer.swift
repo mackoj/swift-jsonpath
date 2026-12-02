@@ -17,7 +17,9 @@ public struct JSONPointer: Hashable, Sendable, CustomStringConvertible, Codable 
     }
 
     /// Parses a pointer such as `/paths/~1pets/get`. A leading `#` (URI fragment form) is accepted.
-    public init(_ string: String) throws {
+    ///
+    /// - Throws: ``ParseError``, typed (SE-0413).
+    public init(_ string: String) throws(ParseError) {
         var text = Substring(string)
         if text.first == "#" { text = text.dropFirst() }
         if text.isEmpty {

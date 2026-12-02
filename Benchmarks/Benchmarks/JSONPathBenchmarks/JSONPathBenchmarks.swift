@@ -65,7 +65,10 @@ struct Book: Codable {
 }
 
 let benchmarks: @Sendable () -> Void = {
-    Benchmark.defaultConfiguration = .init(
+    // Safety: `defaultConfiguration` is package-benchmark's `nonisolated(unsafe)` global; it is set here, in the
+    // registration closure the benchmark runner calls once before running anything, so no benchmark reads it
+    // concurrently.
+    unsafe Benchmark.defaultConfiguration = .init(
         metrics: [.wallClock, .cpuTotal, .mallocCountTotal, .peakMemoryResident, .retainCount],
         // Exact counts and microseconds, so a change of a few percent shows up in a comparison.
         timeUnits: .microseconds,
@@ -86,6 +89,14 @@ let benchmarks: @Sendable () -> Void = {
         let bytes = Array(Fixtures.largeText.utf8)
         benchmark.startMeasurement()
         blackHole(try JSONValue(parsing: bytes))
+    }
+    // The default entry point for bytes: the same workload as above, read in place through a `Span`.
+    if #available(macOS 26.0, *) {
+        Benchmark("Parse JSON from a span, large") { benchmark in
+            let bytes = Array(Fixtures.largeText.utf8)
+            benchmark.startMeasurement()
+            blackHole(try JSONValue(parsing: bytes.span))
+        }
     }
     Benchmark("Print JSON, large") { _ in
         blackHole(Fixtures.large.jsonString)

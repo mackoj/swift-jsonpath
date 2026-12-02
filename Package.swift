@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -18,6 +18,7 @@ let package = Package(
     targets: [
         .target(
             name: "JSONPath",
+            swiftSettings: strictSettings,
             linkerSettings: [
                 // `rounded()` / `squareRoot()` come from libm, which Foundation would otherwise pull in.
                 .linkedLibrary("m", .when(platforms: [.linux, .android]))
@@ -26,8 +27,20 @@ let package = Package(
         .testTarget(
             name: "JSONPathTests",
             dependencies: ["JSONPath"],
-            exclude: ["Fixtures"]
+            exclude: ["Fixtures"],
+            swiftSettings: strictSettings
         ),
     ],
     swiftLanguageModes: [.v6]
 )
+
+// Swift 6.2 is the floor: `strictMemorySafety()` (SE-0458) and `treatAllWarnings(as:)` (SE-0480) need it.
+var strictSettings: [SwiftSetting] {
+    [
+        .strictMemorySafety(),
+        .enableUpcomingFeature("ExistentialAny"),
+        .enableUpcomingFeature("InternalImportsByDefault"),
+        .enableUpcomingFeature("MemberImportVisibility"),
+        .treatAllWarnings(as: .error),
+    ]
+}

@@ -25,7 +25,7 @@ Run these before handing back a code change; each must pass.
 | Workflows and YAML | 0 findings | `actionlint`, `zizmor .github/workflows` and `yamllint --strict .` |
 | Dependency budget | `Sources/` imports nothing: no Foundation, FoundationEssentials or packages | `! grep -rnE '^\s*(@_exported )?import ' Sources` |
 
-Linux is the platform most likely to break (no Objective-C Foundation, older toolchains): CI runs Swift 6.0, 6.1 and 6.2 in Linux containers. When a change touches number formatting, regexes, Unicode or platform guards, say whether you checked it on Linux (for example `docker run --rm -v "$PWD":/src -w /src swift:6.0 swift test`) or leave it to CI.
+Linux is the platform most likely to break (no Objective-C Foundation, older toolchains): CI runs Swift 6.2 (the floor) and 6.4 in Linux containers. When a change touches number formatting, regexes, Unicode or platform guards, say whether you checked it on Linux (for example `docker run --rm -v "$PWD":/src -w /src swift:6.2 swift test`) or leave it to CI.
 
 ## Exceptions
 

@@ -27,8 +27,9 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
 - Normalized paths, and **mutations** driven by paths: replace, remove, map, set by JSON Pointer.
 - `JSONValue`: an order-preserving JSON model with a strict RFC 8259 **parser**, a pretty printer
   and an order-preserving **Codable** bridge (`JSONValueDecoder` / `JSONValueEncoder`).
-- Swift 6, strict concurrency, everything `Sendable`. Linux, macOS 13+, iOS 16+, tvOS 16+,
-  watchOS 9+, visionOS 1+. On Linux it links nothing but the standard library and libm.
+- Swift 6.2+, strict concurrency and strict memory safety, typed parse errors, everything `Sendable`.
+  Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+, visionOS 1+. On Linux it links nothing but the
+  standard library and libm.
 
 ## Installation
 
@@ -62,6 +63,23 @@ try document.query("$..price")         // [8.95, 8.99, 22.99, 19.95]
 
 try JSONPath("$.store.book[?match(@.author, '.*Tolkien')].title").values(in: document)
 try JSONPath("$.store.book[?count(@.isbn) > 0].title").values(in: document)
+```
+
+### Parsing bytes
+
+`JSONValue(parsing:)` reads a `String`, a `Span<UInt8>` or any collection of UTF-8 bytes. Reach for
+the `Span` form with bytes you already hold: it parses them in place, every read bounds-checked,
+without copying them. Parse errors are typed: a `catch` gets a `JSONValue.ParseError` with the byte
+offset, and `JSONPath(_:)` and `JSONPointer(_:)` likewise throw their own `ParseError`.
+
+```swift
+let bytes = Array(#"{"id": 7, "tags": ["a", "b"]}"#.utf8)
+do {
+    let value = try JSONValue(parsing: bytes.span)   // `Array.span`: macOS 26, iOS 26 and later
+    value["id"]                                       // 7
+} catch {
+    print(error.offset, error.message)                // `error` is a JSONValue.ParseError
+}
 ```
 
 ### Jayway dialect
@@ -149,7 +167,7 @@ JSONPath.validate("$.store[?@.price <]")       // a description of the error, or
 
 do {
     _ = try JSONPath("$.a[", dialect: .rfc9535)
-} catch let error as JSONPath.ParseError {
+} catch {                                       // `error` is a JSONPath.ParseError: typed throws
     print(error.message, error.position)
 }
 ```

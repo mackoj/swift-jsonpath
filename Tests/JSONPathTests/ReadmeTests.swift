@@ -56,6 +56,19 @@ struct ReadmeTests {
         #expect(try JSONPath("$.store.book[?count(@.isbn) > 0].title").values(in: document) == ["Moby Dick"])
     }
 
+    @available(macOS 26.0, iOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+    @Test func parsingBytes() throws {
+        let bytes = Array(#"{"id": 7, "tags": ["a", "b"]}"#.utf8)
+        let value = try JSONValue(parsing: bytes.span)
+        #expect(value["id"] == 7)
+        do {
+            _ = try JSONValue(parsing: Array("[1,".utf8).span)
+            Issue.record("expected a parse error")
+        } catch {
+            #expect(error.offset == 3)
+        }
+    }
+
     @Test func jayway() throws {
         let document = Self.document
         let fiction = try JSONPath("store.book[?(@.category == 'fiction' && @.price > 10)].title", dialect: .jayway)
@@ -127,10 +140,8 @@ struct ReadmeTests {
         do {
             _ = try JSONPath("$.a[", dialect: .rfc9535)
             Issue.record("expected a parse error")
-        } catch let error as JSONPath.ParseError {
-            #expect(error.position == 4)
         } catch {
-            Issue.record("\(error)")
+            #expect(error.position == 4)
         }
     }
 

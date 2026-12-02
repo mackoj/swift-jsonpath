@@ -31,6 +31,57 @@ struct JSONParserTests {
         #expect(repaired == "a\u{FFFD}\n\u{FFFD}")
     }
 
+    @available(macOS 26.0, iOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+    @Test func spanStringAndByteCollectionsParseAlike() throws {
+        // Given the same JSON text as a String, a Span, an Array, an ArraySlice and a non-contiguous collection
+        let text = #"{"k\u00e9y": [1, -2.5e3, "日本", true, null], "z": {}}"#
+        let array = Array(text.utf8)
+        let padded = [0x20] + array + [0x20]
+
+        // When each is parsed
+        let fromString = try JSONValue(parsing: text)
+        let fromSpan = try JSONValue(parsing: array.span)
+        let fromArray = try JSONValue(parsing: array)
+        let fromSlice = try JSONValue(parsing: padded[1..<(padded.count - 1)])
+        let fromLazy = try JSONValue(parsing: text.utf8.lazy.map { $0 })
+
+        // Then they all produce the same value
+        #expect(fromString["k\u{e9}y"] == [1, -2500.0, "日本", true, nil])
+        #expect([fromSpan, fromArray, fromSlice, fromLazy].allSatisfy { $0 == fromString })
+    }
+
+    @available(macOS 26.0, iOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+    @Test func parseErrorsAreTyped() {
+        // Given invalid JSON from a Span, a byte collection and a String
+        let bytes = Array(#"{"a": tru}"#.utf8)
+
+        // When parsed, Then each `catch` binds a JSONValue.ParseError without a cast, at the same offset
+        do {
+            _ = try JSONValue(parsing: bytes.span)
+            Issue.record("expected a parse error")
+        } catch {
+            #expect(error.offset == 6)
+        }
+        do {
+            _ = try JSONValue(parsing: bytes)
+            Issue.record("expected a parse error")
+        } catch {
+            #expect(error.offset == 6)
+        }
+        do {
+            _ = try JSONValue(parsing: #"{"a": tru}"#)
+            Issue.record("expected a parse error")
+        } catch {
+            #expect(error.offset == 6)
+        }
+        do {
+            _ = try JSONPointer("a")
+            Issue.record("expected a parse error")
+        } catch {
+            #expect(error.pointer == "a")
+        }
+    }
+
     @Test func printsEscapesNextToMultibyteText() throws {
         // Given strings with every escape next to multibyte text, as a key and as a value
         let value: JSONValue = ["é\"k": "\u{01}日\\\u{1F}\t👍\u{08}\u{0C}\r"]
@@ -157,10 +208,8 @@ struct JSONPathAPITests {
         do {
             _ = try JSONPath("$.store[?@.price <]")
             Issue.record("expected an error")
-        } catch let error as JSONPath.ParseError {
-            #expect(error.position > 0)
         } catch {
-            Issue.record("unexpected \(error)")
+            #expect(error.position > 0)
         }
         #expect(JSONPath.validate("$.ok") == nil)
         #expect(JSONPath.validate("$.") != nil)

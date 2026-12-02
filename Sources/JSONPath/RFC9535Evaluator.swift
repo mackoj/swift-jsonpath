@@ -221,7 +221,7 @@ enum RFC9535Functions {
     }
 
     /// RFC 9535 §2.4.3 well-typedness.
-    static func typeCheck(_ call: JSONPath.FunctionCall, at position: Int) throws {
+    static func typeCheck(_ call: JSONPath.FunctionCall, at position: Int) throws(JSONPath.ParseError) {
         guard let signature = signatures[call.name] else {
             throw JSONPath.ParseError(message: "Unknown function '\(call.name)'", position: position)
         }

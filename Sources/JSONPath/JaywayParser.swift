@@ -10,7 +10,7 @@ struct JaywayParser {
     /// Offset added to reported positions (when the input was prefixed with `$.`).
     let reportedOffset: Int
 
-    static func parse(_ text: String) throws -> JSONPath.Query {
+    static func parse(_ text: String) throws(JSONPath.ParseError) -> JSONPath.Query {
         var trimmed = Substring(text)
         while let last = trimmed.last, last.isWhitespace { trimmed.removeLast() }
         while let first = trimmed.first, first.isWhitespace { trimmed.removeFirst() }
@@ -89,7 +89,7 @@ struct JaywayParser {
 
     // MARK: Paths
 
-    mutating func parsePath(context: Context) throws -> JSONPath.Query {
+    mutating func parsePath(context: Context) throws(JSONPath.ParseError) -> JSONPath.Query {
         let root: JSONPath.Query.Root
         switch current {
         case "$": root = .root
@@ -167,7 +167,7 @@ struct JaywayParser {
         return JSONPath.Query(root: root, segments: segments)
     }
 
-    mutating func parseDotName(context: Context, tokenStart: Int) throws -> String {
+    mutating func parseDotName(context: Context, tokenStart: Int) throws(JSONPath.ParseError) -> String {
         let start = position
         while let c = current, !Self.isNameTerminator(c, context: context) { position += 1 }
         guard position > start else { throw tokenError(at: tokenStart) }
@@ -177,7 +177,8 @@ struct JaywayParser {
         return text(start..<position)
     }
 
-    mutating func parseFunctionCall(name: String, tokenStart: Int) throws -> JSONPath.FunctionCall {
+    mutating func parseFunctionCall(name: String, tokenStart: Int) throws(JSONPath.ParseError) -> JSONPath.FunctionCall
+    {
         position += 1  // (
         var arguments: [JSONPath.FunctionArgument] = []
         skipWhitespace()
@@ -210,7 +211,7 @@ struct JaywayParser {
 
     // MARK: Brackets
 
-    mutating func parseBracket(context: Context) throws -> [JSONPath.Selector] {
+    mutating func parseBracket(context: Context) throws(JSONPath.ParseError) -> [JSONPath.Selector] {
         let tokenStart = position
         position += 1  // [
         skipWhitespace()
@@ -253,13 +254,13 @@ struct JaywayParser {
         return selectors
     }
 
-    func parseIndices(_ body: String, tokenStart: Int) throws -> [JSONPath.Selector] {
+    func parseIndices(_ body: String, tokenStart: Int) throws(JSONPath.ParseError) -> [JSONPath.Selector] {
         if body.contains(":") {
             let parts = body.split(separator: ":", omittingEmptySubsequences: false).map {
                 $0.trimmingCharacters()
             }
             guard parts.count <= 3 else { throw tokenError(at: tokenStart) }
-            func number(_ s: String) throws -> Int? {
+            func number(_ s: String) throws(JSONPath.ParseError) -> Int? {
                 if s.isEmpty { return nil }
                 guard !s.hasPrefix("+"), let value = Int(s) else { throw tokenError(at: tokenStart) }
                 return value
@@ -271,13 +272,13 @@ struct JaywayParser {
             ]
         }
         let items = body.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters() }
-        return try items.map { item in
+        return try items.map { (item) throws(JSONPath.ParseError) in
             guard !item.isEmpty, !item.hasPrefix("+"), let index = Int(item) else { throw tokenError(at: tokenStart) }
             return .index(index)
         }
     }
 
-    mutating func parseQuotedString() throws -> String {
+    mutating func parseQuotedString() throws(JSONPath.ParseError) -> String {
         let quote = current!
         let start = position
         position += 1
@@ -328,11 +329,11 @@ struct JaywayParser {
 
     // MARK: Filters
 
-    mutating func parseFilterExpression() throws -> JSONPath.FilterExpression {
+    mutating func parseFilterExpression() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         try parseOr()
     }
 
-    mutating func parseOr() throws -> JSONPath.FilterExpression {
+    mutating func parseOr() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         var terms = [try parseAnd()]
         while true {
             skipWhitespace()
@@ -342,7 +343,7 @@ struct JaywayParser {
         return terms.count == 1 ? terms[0] : .or(terms)
     }
 
-    mutating func parseAnd() throws -> JSONPath.FilterExpression {
+    mutating func parseAnd() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         var terms = [try parseUnary()]
         while true {
             skipWhitespace()
@@ -352,7 +353,7 @@ struct JaywayParser {
         return terms.count == 1 ? terms[0] : .and(terms)
     }
 
-    mutating func parseUnary() throws -> JSONPath.FilterExpression {
+    mutating func parseUnary() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         skipWhitespace()
         let start = position
         if current == "!", peek() != "=" {
@@ -378,7 +379,7 @@ struct JaywayParser {
         return try parseRelational()
     }
 
-    mutating func parseRelational() throws -> JSONPath.FilterExpression {
+    mutating func parseRelational() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         skipWhitespace()
         let start = position
         let lhs = try parseValue()
@@ -412,7 +413,7 @@ struct JaywayParser {
         return nil
     }
 
-    mutating func parseValue() throws -> JSONPath.Operand {
+    mutating func parseValue() throws(JSONPath.ParseError) -> JSONPath.Operand {
         skipWhitespace()
         let start = position
         guard let c = current else { throw error("Expected a value", at: start) }
@@ -458,7 +459,7 @@ struct JaywayParser {
         }
     }
 
-    mutating func parseRFCFunction(name: String, start: Int) throws -> JSONPath.FunctionCall {
+    mutating func parseRFCFunction(name: String, start: Int) throws(JSONPath.ParseError) -> JSONPath.FunctionCall {
         position += 1  // (
         var arguments: [JSONPath.FunctionArgument] = []
         skipWhitespace()
@@ -500,7 +501,7 @@ struct JaywayParser {
         }
     }
 
-    mutating func parseRegex() throws -> JSONPath.Operand {
+    mutating func parseRegex() throws(JSONPath.ParseError) -> JSONPath.Operand {
         let start = position
         position += 1
         var pattern = ""
@@ -526,7 +527,7 @@ struct JaywayParser {
     }
 
     /// A JSON array or object literal; single-quoted strings are accepted.
-    mutating func parseJSONLiteral() throws -> JSONPath.Operand {
+    mutating func parseJSONLiteral() throws(JSONPath.ParseError) -> JSONPath.Operand {
         let start = position
         var depth = 0
         var quote: Unicode.Scalar?
