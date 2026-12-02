@@ -6,7 +6,7 @@ struct RFC9535Parser {
     /// The I-JSON safe integer range required for indices and slice bounds.
     static let maxSafeInteger = 9_007_199_254_740_991
 
-    static func parse(_ text: String) throws -> JSONPath.Query {
+    static func parse(_ text: String) throws(JSONPath.ParseError) -> JSONPath.Query {
         var parser = RFC9535Parser(scalars: Array(text.unicodeScalars))
         guard parser.current == "$" else { throw parser.error("A JSONPath query must start with '$'") }
         parser.position += 1
@@ -46,7 +46,7 @@ struct RFC9535Parser {
 
     // MARK: Segments
 
-    mutating func parseSegments(inFilter: Bool) throws -> [JSONPath.Segment] {
+    mutating func parseSegments(inFilter: Bool) throws(JSONPath.ParseError) -> [JSONPath.Segment] {
         var segments: [JSONPath.Segment] = []
         while true {
             let save = position
@@ -92,7 +92,7 @@ struct RFC9535Parser {
         return String(String.UnicodeScalarView(scalars[start..<position]))
     }
 
-    mutating func parseBracketedSelection() throws -> [JSONPath.Selector] {
+    mutating func parseBracketedSelection() throws(JSONPath.ParseError) -> [JSONPath.Selector] {
         position += 1  // [
         var selectors: [JSONPath.Selector] = []
         while true {
@@ -109,7 +109,7 @@ struct RFC9535Parser {
         }
     }
 
-    mutating func parseSelector() throws -> JSONPath.Selector {
+    mutating func parseSelector() throws(JSONPath.ParseError) -> JSONPath.Selector {
         guard let c = current else { throw error("Unexpected end of query") }
         switch c {
         case "'", "\"":
@@ -146,7 +146,7 @@ struct RFC9535Parser {
     }
 
     /// `int = "0" / (["-"] DIGIT1 *DIGIT)` within the I-JSON range.
-    mutating func parseOptionalInt() throws -> Int? {
+    mutating func parseOptionalInt() throws(JSONPath.ParseError) -> Int? {
         guard current == "-" || Self.isDigit(current) else { return nil }
         let start = position
         if current == "-" { position += 1 }
@@ -165,7 +165,7 @@ struct RFC9535Parser {
         return value
     }
 
-    mutating func parseStringLiteral() throws -> String {
+    mutating func parseStringLiteral() throws(JSONPath.ParseError) -> String {
         let quote = current!
         let start = position
         position += 1
@@ -205,7 +205,7 @@ struct RFC9535Parser {
         throw error("Unterminated string literal", at: start)
     }
 
-    mutating func parseHex4() throws -> UInt32 {
+    mutating func parseHex4() throws(JSONPath.ParseError) -> UInt32 {
         guard position + 4 <= scalars.count else { throw error("Invalid unicode escape") }
         var value: UInt32 = 0
         for _ in 0..<4 {
@@ -219,7 +219,7 @@ struct RFC9535Parser {
         return value
     }
 
-    mutating func parseUnicodeEscape() throws -> Unicode.Scalar {
+    mutating func parseUnicodeEscape() throws(JSONPath.ParseError) -> Unicode.Scalar {
         let high = try parseHex4()
         if (0xD800...0xDBFF).contains(high) {
             guard current == "\\", peek() == "u" else { throw error("Unpaired surrogate in unicode escape") }
@@ -236,7 +236,7 @@ struct RFC9535Parser {
 
     // MARK: Logical expressions
 
-    mutating func parseLogicalOr() throws -> JSONPath.FilterExpression {
+    mutating func parseLogicalOr() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         var terms = [try parseLogicalAnd()]
         while true {
             let save = position
@@ -252,7 +252,7 @@ struct RFC9535Parser {
         return terms.count == 1 ? terms[0] : .or(terms)
     }
 
-    mutating func parseLogicalAnd() throws -> JSONPath.FilterExpression {
+    mutating func parseLogicalAnd() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         var terms = [try parseBasic()]
         while true {
             let save = position
@@ -268,7 +268,7 @@ struct RFC9535Parser {
         return terms.count == 1 ? terms[0] : .and(terms)
     }
 
-    mutating func parseBasic() throws -> JSONPath.FilterExpression {
+    mutating func parseBasic() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         if current == "!" {
             position += 1
             skipBlanks()
@@ -310,7 +310,7 @@ struct RFC9535Parser {
         }
     }
 
-    mutating func parseParenthesized() throws -> JSONPath.FilterExpression {
+    mutating func parseParenthesized() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
         position += 1  // (
         skipBlanks()
         let inner = try parseLogicalOr()
@@ -335,7 +335,7 @@ struct RFC9535Parser {
     }
 
     /// Validates that an operand can appear in a comparison (literal, singular query, ValueType function).
-    func comparable(_ operand: JSONPath.Operand, at position: Int) throws -> JSONPath.Operand {
+    func comparable(_ operand: JSONPath.Operand, at position: Int) throws(JSONPath.ParseError) -> JSONPath.Operand {
         switch operand {
         case .literal: return operand
         case .query(let query):
@@ -350,13 +350,13 @@ struct RFC9535Parser {
         }
     }
 
-    func requireTestable(_ call: JSONPath.FunctionCall) throws {
+    func requireTestable(_ call: JSONPath.FunctionCall) throws(JSONPath.ParseError) {
         guard RFC9535Functions.resultType(of: call) != .value else {
             throw error("Function \(call.name)() returns a value; compare it instead of testing it")
         }
     }
 
-    mutating func parseComparableOrTest() throws -> JSONPath.Operand {
+    mutating func parseComparableOrTest() throws(JSONPath.ParseError) -> JSONPath.Operand {
         guard let c = current else { throw error("Unexpected end of filter") }
         switch c {
         case "@", "$":
@@ -390,14 +390,14 @@ struct RFC9535Parser {
         return true
     }
 
-    mutating func parseFilterQuery() throws -> JSONPath.Query {
+    mutating func parseFilterQuery() throws(JSONPath.ParseError) -> JSONPath.Query {
         let root: JSONPath.Query.Root = current == "$" ? .root : .current
         position += 1
         return JSONPath.Query(root: root, segments: try parseSegments(inFilter: true))
     }
 
     /// `number = (int / "-0") [ frac ] [ exp ]`
-    mutating func parseNumber() throws -> JSONPath.Operand {
+    mutating func parseNumber() throws(JSONPath.ParseError) -> JSONPath.Operand {
         let start = position
         if current == "-" { position += 1 }
         guard let first = current, Self.isDigit(first) else { throw error("Invalid number", at: start) }
@@ -429,7 +429,7 @@ struct RFC9535Parser {
 
     // MARK: Functions
 
-    mutating func parseFunction() throws -> JSONPath.FunctionCall {
+    mutating func parseFunction() throws(JSONPath.ParseError) -> JSONPath.FunctionCall {
         let start = position
         while let c = current, (c >= "a" && c <= "z") || c == "_" || Self.isDigit(c) { position += 1 }
         let name = String(String.UnicodeScalarView(scalars[start..<position]))
@@ -457,7 +457,7 @@ struct RFC9535Parser {
         return call
     }
 
-    mutating func parseFunctionArgument() throws -> JSONPath.FunctionArgument {
+    mutating func parseFunctionArgument() throws(JSONPath.ParseError) -> JSONPath.FunctionArgument {
         let start = position
         // A literal, query or function followed by ',' or ')' is a plain argument;
         // anything else is a logical expression.

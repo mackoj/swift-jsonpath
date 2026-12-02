@@ -143,7 +143,7 @@ extension JSONValue {
                 body(&child)
                 object[name] = child
             } else {
-                let found = try object.modifyValue(forKey: name) { child in try update(&child, rest, body) }
+                let found: Void? = try object.modifyValue(forKey: name) { child in try update(&child, rest, body) }
                 guard found != nil else { throw MutationError(message: "No member '\(name)'") }
             }
         case .index(let index):

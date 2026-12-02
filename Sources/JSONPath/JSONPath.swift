@@ -25,7 +25,9 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
     let query: Query
 
     /// Compiles a JSONPath expression.
-    public init(_ expression: String, dialect: Dialect = .rfc9535) throws {
+    ///
+    /// - Throws: ``ParseError``, typed (SE-0413), so a `catch` sees the message and position without a cast.
+    public init(_ expression: String, dialect: Dialect = .rfc9535) throws(ParseError) {
         self.expression = expression
         self.dialect = dialect
         switch dialect {
@@ -41,8 +43,8 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
     /// rejects the text, as it does Jayway's path functions, operators and implicit root. ``dialect`` tells which
     /// one won. The choice is made at parse time: a path that parses in RFC 9535 and selects nothing stays RFC 9535.
     ///
-    /// - Throws: The RFC 9535 ``ParseError`` when neither Dialect parses the expression.
-    public init(anyDialect expression: String) throws {
+    /// - Throws: The RFC 9535 ``ParseError`` (typed, SE-0413) when neither Dialect parses the expression.
+    public init(anyDialect expression: String) throws(ParseError) {
         do {
             try self.init(expression, dialect: .rfc9535)
         } catch let rfcError {
@@ -56,10 +58,8 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
         do {
             _ = try JSONPath(expression, dialect: dialect)
             return nil
-        } catch let error as ParseError {
-            return error.message
         } catch {
-            return "\(error)"
+            return error.message
         }
     }
 
