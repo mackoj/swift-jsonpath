@@ -152,4 +152,9 @@ struct ReadmeTests {
             tokens.map { String(query[$0.range]) } == ["$", "[", "?", "@", ".", "price", "<", "10", "]", ".", "title"])
         #expect(tokens.prefix(4).map(\.kind) == [.root, .bracket, .punctuation, .current])
     }
+
+    @Test func cheatSheet() {
+        let help = JSONPath.cheatSheet
+        #expect(help.hasPrefix("# JSONPath cheat sheet\n"))
+    }
 }
