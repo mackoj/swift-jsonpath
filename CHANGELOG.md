@@ -12,6 +12,9 @@
 
 ### Added
 
+- `CHEATSHEET.md`, a one-page summary of JSONPath syntax in both Dialects and of JSON Pointer, each example with what
+  it selects from a sample document. The library ships it as `JSONPath.cheatSheet`, a Markdown string an app can show
+  next to a field where people type paths; tests keep the two identical and run every example.
 - `JSONValue(parsing: Span<UInt8>)` parses borrowed UTF-8 bytes in place, every read bounds-checked (SE-0447). It is
   the primary entry point for bytes; `JSONValue(parsing: some Collection<UInt8>)` stays and now reads contiguous
   collections in place instead of copying them into an `Array` first.
