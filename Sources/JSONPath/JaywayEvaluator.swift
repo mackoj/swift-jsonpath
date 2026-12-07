@@ -14,7 +14,9 @@ struct JaywayEvaluator {
 
     /// The selected nodes. Without `tracksLocations` every location is `nil`: building them costs an allocation per
     /// visited node, and filters, functions and ``JSONPath/values(in:)`` read values only.
-    func evaluate(_ query: JSONPath.Query, current: JSONValue, tracksLocations: Bool = false) throws -> [Node] {
+    func evaluate(
+        _ query: JSONPath.Query, current: JSONValue, tracksLocations: Bool = false
+    ) throws(JSONPath.EvaluationError) -> [Node] {
         let start = query.root == .root ? root : current
         var results: [Node] = []
         try run(query.segments[...], value: start, location: tracksLocations ? .root : nil, upstreamDefinite: true) {
@@ -27,8 +29,8 @@ struct JaywayEvaluator {
 
     func run(
         _ segments: ArraySlice<JSONPath.Segment>, value: JSONValue, location: NormalizedPath?,
-        upstreamDefinite: Bool, emit: (Node) throws -> Void
-    ) throws {
+        upstreamDefinite: Bool, emit: (Node) throws(JSONPath.EvaluationError) -> Void
+    ) throws(JSONPath.EvaluationError) {
         guard let segment = segments.first else {
             try emit(Node(location: location, value: value))
             return
@@ -49,10 +51,10 @@ struct JaywayEvaluator {
 
     func applyChild(
         _ selectors: [JSONPath.Selector], value: JSONValue, location: NormalizedPath?, upstreamDefinite: Bool,
-        rest: ArraySlice<JSONPath.Segment>, emit: (Node) throws -> Void
-    ) throws {
+        rest: ArraySlice<JSONPath.Segment>, emit: (Node) throws(JSONPath.EvaluationError) -> Void
+    ) throws(JSONPath.EvaluationError) {
         let definite = upstreamDefinite && JSONPath.Segment.child(selectors).isDefinite
-        func next(_ child: JSONValue, _ element: NormalizedPath.Element?) throws {
+        func next(_ child: JSONValue, _ element: NormalizedPath.Element?) throws(JSONPath.EvaluationError) {
             try run(
                 rest, value: child, location: element.flatMap { location?.appending($0) } ?? location,
                 upstreamDefinite: definite, emit: emit)
@@ -135,8 +137,8 @@ struct JaywayEvaluator {
 
     func scan(
         _ selectors: [JSONPath.Selector], value: JSONValue, location: NormalizedPath?,
-        rest: ArraySlice<JSONPath.Segment>, emit: (Node) throws -> Void
-    ) throws {
+        rest: ArraySlice<JSONPath.Segment>, emit: (Node) throws(JSONPath.EvaluationError) -> Void
+    ) throws(JSONPath.EvaluationError) {
         let isFilter: Bool
         if selectors.count == 1, case .filter = selectors[0] { isFilter = true } else { isFilter = false }
 
@@ -161,7 +163,7 @@ struct JaywayEvaluator {
             return false
         }
 
-        func walk(_ node: JSONValue, _ location: NormalizedPath?) throws {
+        func walk(_ node: JSONValue, _ location: NormalizedPath?) throws(JSONPath.EvaluationError) {
             guard node.isStructured else { return }
             if matches(node) {
                 try applyChild(

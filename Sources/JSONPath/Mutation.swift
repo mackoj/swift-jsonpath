@@ -7,33 +7,49 @@ extension JSONValue {
 
     // MARK: - JSONPath driven
 
-    /// Replaces every node selected by `path` with `value`. Returns the number of replaced nodes.
+    /// Replaces every node selected by `path` with `value`, in the order ``map(_:_:)`` describes.
+    ///
+    /// - Returns: The number of distinct locations `path` selected.
+    /// - Throws: ``JSONPath/EvaluationError`` when `path` fails to evaluate, before anything changes.
     @discardableResult
-    public mutating func replace(_ path: JSONPath, with value: JSONValue) throws -> Int {
-        try map(path) { _ in value }
+    public mutating func replace(_ path: JSONPath, with value: JSONValue) throws(JSONPath.EvaluationError) -> Int {
+        let locations = try mutationLocations(path)
+        for location in locations where self[location] != nil { setExisting(value, at: location) }
+        return locations.count
     }
 
-    /// Removes every node selected by `path`. Returns the number of removed nodes.
-    /// Removing the root leaves `null`.
+    /// Removes every node selected by `path`, in the order ``map(_:_:)`` describes. Removing the root leaves `null`.
+    ///
+    /// - Returns: The number of distinct locations `path` selected.
+    /// - Throws: ``JSONPath/EvaluationError`` when `path` fails to evaluate, before anything changes.
     @discardableResult
-    public mutating func remove(_ path: JSONPath) throws -> Int {
-        try map(path) { _ in nil }
+    public mutating func remove(_ path: JSONPath) throws(JSONPath.EvaluationError) -> Int {
+        let locations = try mutationLocations(path)
+        for location in locations { remove(at: location) }
+        return locations.count
     }
 
     /// Transforms every node selected by `path`; returning `nil` removes the node.
     ///
+    /// `path` is evaluated once, before anything changes. Each distinct location it selects is then changed once,
+    /// deepest first and, within an array, highest index first: a removal never shifts a location still to come.
+    /// When a node and one of its descendants are both selected, the descendant changes first and the node's change,
+    /// applied last, wins. Nodes computed by functions (Jayway `.length()`, …) have no location and are ignored.
+    ///
+    /// If `transform` throws, the changes made before it stay. `JSONValue` is a value type, so to change all or
+    /// nothing, transform a copy and assign it back when `map` returns.
+    ///
     /// - Note: `JSONValue` is `ExpressibleByNilLiteral`, so in `condition ? value : nil` Swift infers
     ///   `nil` as `JSONValue.null` (which *sets* null). Use `return nil` from an `if` to remove.
-    /// Returns the number of visited nodes. Nodes computed by functions (which have no location) are ignored.
+    /// - Returns: The number of distinct locations `path` selected.
+    /// - Throws: ``JSONPath/EvaluationError`` when `path` fails to evaluate, or what `transform` throws.
     @discardableResult
     public mutating func map(_ path: JSONPath, _ transform: (JSONValue) throws -> JSONValue?) throws -> Int {
-        var seen = Set<NormalizedPath>()
-        let locations = try path.nodes(in: self).compactMap(\.location).filter { seen.insert($0).inserted }
-        // Apply deepest / last-index first so earlier locations stay valid while removing.
-        for location in locations.sorted(by: { NormalizedPath.removalOrder($1, $0) }) {
+        let locations = try mutationLocations(path)
+        for location in locations {
             guard let current = self[location] else { continue }
             if let replacement = try transform(current) {
-                try set(replacement, at: location)
+                setExisting(replacement, at: location)
             } else {
                 remove(at: location)
             }
@@ -41,11 +57,23 @@ extension JSONValue {
         return locations.count
     }
 
+    /// The distinct locations `path` selects, in the order mutations change them: deepest and last index first.
+    func mutationLocations(_ path: JSONPath) throws(JSONPath.EvaluationError) -> [NormalizedPath] {
+        var seen = Set<NormalizedPath>()
+        let locations = try path.nodes(in: self).compactMap(\.location).filter { seen.insert($0).inserted }
+        return locations.sorted(by: { NormalizedPath.removalOrder($1, $0) })
+    }
+
+    /// Sets `value` at a location that holds a value, which cannot fail.
+    mutating func setExisting(_ value: JSONValue, at location: NormalizedPath) {
+        try? Self.update(&self, location.elements[...]) { target in target = value }
+    }
+
     // MARK: - Location driven
 
     /// Sets the value at an existing location (object member or array element).
     /// Setting a missing object member adds it.
-    public mutating func set(_ value: JSONValue, at path: NormalizedPath) throws {
+    public mutating func set(_ value: JSONValue, at path: NormalizedPath) throws(MutationError) {
         try Self.update(&self, path.elements[...]) { target in
             target = value
         }
@@ -76,7 +104,7 @@ extension JSONValue {
 
     /// Sets a value at a JSON Pointer (RFC 6901). Missing object members are created; for arrays,
     /// an index equal to the count or `-` appends.
-    public mutating func set(_ value: JSONValue, at pointer: JSONPointer) throws {
+    public mutating func set(_ value: JSONValue, at pointer: JSONPointer) throws(MutationError) {
         guard !pointer.tokens.isEmpty else {
             self = value
             return
@@ -114,7 +142,7 @@ extension JSONValue {
 
     static func update(
         _ value: inout JSONValue, _ elements: ArraySlice<NormalizedPath.Element>, _ body: (inout JSONValue?) -> Void
-    ) throws {
+    ) throws(MutationError) {
         guard let first = elements.first else {
             var optional: JSONValue? = value
             value = .null  // so `body` gets the only reference and changes it in place
@@ -138,7 +166,9 @@ extension JSONValue {
                 body(&child)
                 object[name] = child
             } else {
-                let found: Void? = try object.modifyValue(forKey: name) { child in try update(&child, rest, body) }
+                let found: Void? = try object.modifyValue(forKey: name) { (child) throws(MutationError) in
+                    try update(&child, rest, body)
+                }
                 guard found != nil else { throw MutationError(message: "No member '\(name)'") }
             }
         case .index(let index):

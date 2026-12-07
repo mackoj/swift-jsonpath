@@ -1,9 +1,7 @@
-/// A dictionary that remembers the order in which keys were inserted.
+/// A dictionary that remembers the order in which keys were inserted: the members of a ``JSONValue/object(_:)``.
 ///
-/// Arazzo documents are frequently authored by hand, and the order of map entries
-/// (outputs, components, JSON Schema properties, ...) carries meaning for readers.
-/// `OrderedDictionary` preserves that order through decoding and encoding whenever
-/// the underlying decoder exposes keys in document order (YAML via Yams does).
+/// Assigning to an existing key keeps its position; removing a key closes the gap. `JSONValue(parsing:)`
+/// and ``JSONValueEncoder`` fill it in document order, and ``JSONValueDecoder`` reads it in that order.
 ///
 /// Equality and hashing are **order-insensitive**, matching JSON object semantics.
 public struct OrderedDictionary<Key: Hashable, Value> {
@@ -94,7 +92,7 @@ public struct OrderedDictionary<Key: Hashable, Value> {
 
     /// Calls `body` with the value for `key` in place, so a uniquely referenced value is not copied, or returns `nil`
     /// when there is no such key.
-    mutating func modifyValue<R>(forKey key: Key, _ body: (inout Value) throws -> R) rethrows -> R? {
+    mutating func modifyValue<R, E: Error>(forKey key: Key, _ body: (inout Value) throws(E) -> R) throws(E) -> R? {
         guard let position = position(of: key) else { return nil }
         return try body(&orderedValues[position])
     }

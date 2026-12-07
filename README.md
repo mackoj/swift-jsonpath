@@ -28,7 +28,7 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
 - Normalized paths, and **mutations** driven by paths: replace, remove, map, set by JSON Pointer.
 - `JSONValue`: an order-preserving JSON model with a strict RFC 8259 **parser**, a pretty printer
   and an order-preserving **Codable** bridge (`JSONValueDecoder` / `JSONValueEncoder`).
-- Swift 6.4+, strict concurrency and strict memory safety, typed parse errors, everything `Sendable`.
+- Swift 6.4+, strict concurrency and strict memory safety, typed errors, everything `Sendable`.
   Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+, visionOS 1+. On Linux it links nothing but the
   standard library and libm.
 
@@ -107,6 +107,18 @@ let inList  = try JSONPath("$.store.book[?(@.category in ['fiction'])]", dialect
 | Slice step `0` | selects nothing | treated as `1` |
 | Relation on a missing path | false | error (the filter fails) |
 
+The `jayway` dialect follows Jayway JsonPath as Sextant's tests capture it. Where it differs from
+Java Jayway:
+
+- Results are always a list: `values(in:)` returns `[JSONValue]` even for a definite path, as Java
+  Jayway does with `Option.ALWAYS_RETURN_LIST`. There are no `Configuration` options.
+- A missing member selects nothing instead of throwing `PathNotFoundException`.
+- Regular expressions are Swift `Regex`es: the `i`, `m`, `s` and `x` flags apply and `d`, `u` and `U`
+  are accepted and ignored.
+- Text after a complete path, such as the `]` in `$.a]`, is an error rather than ignored.
+- `[?]` placeholders for `Filter` objects are not supported: write the filter in the path.
+- Mutations are `replace`, `remove`, `map` and `set`; there is no `put`, `add` or `renameKey`.
+
 When the text could be in either dialect (a search field, say), `JSONPath(anyDialect:)` picks one.
 RFC 9535 wins whenever it parses the text, even where Jayway would too and select differently;
 Jayway is tried only when RFC 9535 rejects it. `dialect` tells which one won, and text neither
@@ -183,8 +195,42 @@ do {
 }
 ```
 
-`JSONPath.EvaluationError` is thrown for valid paths that fail at evaluation time, such as a Jayway
-`avg()` over an empty array.
+Every step throws one error type of the library's own, so a `catch` reads `message` without a cast:
+
+| Step | Throws |
+|---|---|
+| `JSONValue(parsing:)` | `JSONValue.ParseError` (`message`, byte `offset`) |
+| `JSONPath(_:dialect:)`, `JSONPath(anyDialect:)` | `JSONPath.ParseError` (`message`, `position`) |
+| `JSONPointer(_:)` | `JSONPointer.ParseError` |
+| `nodes(in:)`, `values(in:)`, `paths(in:)`, `replace(_:with:)`, `remove(_:)` | `JSONPath.EvaluationError`, for a valid path that fails, such as a Jayway `avg()` over an empty array |
+| `set(_:at:)` | `JSONValue.MutationError` |
+
+An invalid query throws, a valid query that selects nothing returns `[]`, and a valid query that
+fails at evaluation throws `EvaluationError`. `map(_:_:)` and the `Codable` bridge throw `any Error`:
+they also pass on the errors your closures and `Codable` types throw.
+
+### Behaviour
+
+- **Order.** Results come in document order: object members in the order the document has them,
+  array elements by index. A descendant segment (`..`) lists a node's children, then descends into
+  each child in turn (RFC 9535 §2.5.2.2), and a union (`[1,0]`) lists its selectors' results in the
+  order they are written.
+- **Missing is not `null`.** `$.a` on `{"a": null}` selects one `null`; on `{}` it selects nothing.
+  `value["a"]` and `JSONPointer.resolve(in:)` return `.null` for the one and `nil` for the other.
+- **Duplicate keys.** `JSONValue(parsing:)` keeps the last value of a repeated key, at the position of
+  its first occurrence: `{"k": 1, "z": 0, "k": 2}` is `{"k": 2, "z": 0}`.
+- **Numbers.** An integer that fits in `Int` is an exact `.integer`; any other number, with a fraction,
+  an exponent or too large for `Int`, is a `.number` (`Double`, 53 bits of precision). A whole
+  `.number` prints without a fraction, so `1.0` reads back as `1`. `==` on `JSONValue` compares cases,
+  so `.integer(1) != .number(1)`; filters and `intValue` compare numbers by value.
+- **Mutations.** `replace`, `remove` and `map` evaluate the path once, before changing anything, then
+  change each distinct location once, deepest first and, in an array, highest index first, so a
+  removal never shifts a location still to come. When a node and its descendant both match, the
+  descendant changes first and the node's change wins. If `map`'s closure throws, the changes made
+  before it stay: transform a copy to change all or nothing. They return how many distinct locations
+  the path selected.
+- **Concurrency.** `JSONPath`, `JSONValue`, `JSONPointer` and the coders are `Sendable` values: compile
+  a path once and evaluate it from any number of tasks.
 
 ### Syntax colouring
 

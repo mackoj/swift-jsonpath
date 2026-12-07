@@ -82,25 +82,34 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
-    /// The nodes selected from `root`, in result order.
-    public func nodes(in root: JSONValue) throws -> [Node] {
+    /// The nodes selected from `root`, in document order (README, "Behaviour").
+    ///
+    /// A path that selects nothing returns `[]`. `JSONPath` is `Sendable`: evaluate one compiled path from any number
+    /// of tasks.
+    ///
+    /// - Throws: ``EvaluationError`` when the path fails at evaluation, such as a Jayway `avg()` over an empty array.
+    public func nodes(in root: JSONValue) throws(EvaluationError) -> [Node] {
         try evaluate(in: root, tracksLocations: true)
     }
 
-    /// The values selected from `root`.
-    public func values(in root: JSONValue) throws -> [JSONValue] {
+    /// The values selected from `root`, in the order of ``nodes(in:)``.
+    ///
+    /// - Throws: ``EvaluationError`` when the path fails at evaluation.
+    public func values(in root: JSONValue) throws(EvaluationError) -> [JSONValue] {
         try evaluate(in: root, tracksLocations: false).map(\.value)
     }
 
-    func evaluate(in root: JSONValue, tracksLocations: Bool) throws -> [Node] {
+    func evaluate(in root: JSONValue, tracksLocations: Bool) throws(EvaluationError) -> [Node] {
         switch dialect {
         case .rfc9535: try RFC9535Evaluator(root: root).evaluate(query, current: root, tracksLocations: tracksLocations)
         case .jayway: try JaywayEvaluator(root: root).evaluate(query, current: root, tracksLocations: tracksLocations)
         }
     }
 
-    /// The normalized paths of the selected nodes (function results have none).
-    public func paths(in root: JSONValue) throws -> [NormalizedPath] {
+    /// The normalized paths of the selected nodes, in the order of ``nodes(in:)``. Function results have none.
+    ///
+    /// - Throws: ``EvaluationError`` when the path fails at evaluation.
+    public func paths(in root: JSONValue) throws(EvaluationError) -> [NormalizedPath] {
         try nodes(in: root).compactMap(\.location)
     }
 
