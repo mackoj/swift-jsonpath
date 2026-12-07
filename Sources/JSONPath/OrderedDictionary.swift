@@ -103,6 +103,22 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         guard let position = position(of: key) else { return nil }
         return (orderedKeys[position], orderedValues[position])
     }
+
+    /// An ordered dictionary with the same keys, in the same order, and each value transformed.
+    @inlinable public func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> OrderedDictionary<Key, T> {
+        var result = OrderedDictionary<Key, T>()
+        for (key, value) in self { result[key] = try transform(value) }
+        return result
+    }
+
+    /// An ordered dictionary of the members `isIncluded` accepts, in their order. (`Collection`'s `filter` would
+    /// return an array.)
+    @inlinable public func filter(_ isIncluded: ((key: Key, value: Value)) throws -> Bool) rethrows -> OrderedDictionary
+    {
+        var result = OrderedDictionary()
+        for element in self where try isIncluded(element) { result[element.key] = element.value }
+        return result
+    }
 }
 
 extension OrderedDictionary: RandomAccessCollection {

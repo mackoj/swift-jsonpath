@@ -583,7 +583,7 @@ for token in JSONPath.tokens(in: query) {
       <div class="code">
         <div class="bar"><span>Package.swift</span><button class="copy" type="button" data-copy="install-snippet">Copy</button></div>
 <pre><code class="swift" id="install-snippet" data-readme>dependencies: [
-    .package(url: &quot;https://github.com/mackoj/swift-jsonpath.git&quot;, from: &quot;1.0.0-rc.1&quot;),
+    .package(url: &quot;https://github.com/mackoj/swift-jsonpath.git&quot;, from: &quot;1.0.0-rc.2&quot;),
 ],
 targets: [
     .target(name: &quot;MyTool&quot;, dependencies: [.product(name: &quot;JSONPath&quot;, package: &quot;swift-jsonpath&quot;)]),
@@ -592,7 +592,7 @@ targets: [
       <div>
         <ul>
           <li><strong>Swift 6.4+</strong> on Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+ and visionOS 1+.</li>
-          <li><strong>1.0.0-rc.1</strong> is the release candidate: its API is the one 1.0 keeps. Coming from 0.x? The <a href="https://github.com/mackoj/swift-jsonpath#migrating-from-0x">migration guide</a> gives a one-line replacement for each removed API.</li>
+          <li><strong>1.0.0-rc.2</strong> is the release candidate: its API is the one 1.0 keeps. Coming from 0.x? The <a href="https://github.com/mackoj/swift-jsonpath#migrating-from-0x">migration guide</a> gives a one-line replacement for each removed API.</li>
           <li><strong>One product, <code>JSONPath</code></strong>: both dialects, <code>JSONValue</code>, JSON Pointer, mutations and the <code>Codable</code> bridge.</li>
           <li>API reference on the <a href="https://swiftpackageindex.com/mackoj/swift-jsonpath/documentation/jsonpath">Swift Package Index</a>; guide and examples in the <a href="https://github.com/mackoj/swift-jsonpath#readme">README</a>; the syntax of both dialects on one page in the <a href="https://github.com/mackoj/swift-jsonpath/blob/main/CHEATSHEET.md">cheat sheet</a>, which the library also ships as <code>JSONPath.cheatSheet</code>.</li>
         </ul>
