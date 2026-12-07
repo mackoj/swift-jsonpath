@@ -36,14 +36,14 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "1.0.0-rc.1"),
+    .package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "1.0.0-rc.2"),
 ],
 targets: [
     .target(name: "MyTool", dependencies: [.product(name: "JSONPath", package: "swift-jsonpath")]),
 ]
 ```
 
-`1.0.0-rc.1` is the release candidate for 1.0: its API is the one 1.0 will keep. `from:` also accepts 1.0.0
+`1.0.0-rc.2` is the release candidate for 1.0: its API is the one 1.0 will keep. `from:` also accepts 1.0.0
 and later 1.x releases once they are out.
 
 ### Migrating from 0.x

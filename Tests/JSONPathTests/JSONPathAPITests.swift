@@ -338,6 +338,28 @@ struct MutationTests {
 
 @Suite("Ordered dictionary")
 struct OrderedDictionaryTests {
+    @Test func mapValuesAndFilterKeepTheOrderAndTheType() throws {
+        // Given members in an order that is not sorted
+        let object: OrderedDictionary<String, Int> = ["z": 1, "a": 2, "x-m": 3]
+
+        // When values are mapped, and members filtered
+        let doubled: OrderedDictionary<String, Int> = object.mapValues { $0 * 2 }
+        let extensions: OrderedDictionary<String, Int> = object.filter { $0.key.hasPrefix("x-") }
+
+        // Then both keep the members' order and stay ordered dictionaries
+        #expect(doubled.keys == ["z", "a", "x-m"])
+        #expect(doubled.values == [2, 4, 6])
+        #expect(extensions.keys == ["x-m"])
+
+        // And a throwing transform passes its error on
+        struct Odd: Error {}
+        #expect(throws: Odd.self) {
+            try object.mapValues { value throws in
+                if value % 2 == 1 { throw Odd() }; return value
+            }
+        }
+    }
+
     @Test(arguments: [3, 20])
     func keepsOrderAndFindsEveryKeyAcrossSizes(count: Int) {
         // Given members inserted in a scrambled order, past the linear-search limit for the larger count

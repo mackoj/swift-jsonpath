@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.2 (2026-12-08)
+
+- `OrderedDictionary.mapValues(_:)` and `filter(_:)` are back: rc.1 removed them as duplicates of `Collection`'s, but
+  those return arrays, and swift-arazzo needs an `OrderedDictionary` back (#32). Both keep the members' order.
+
 ## 1.0.0-rc.1 (2026-12-08)
 
 The release candidate for 1.0: the public API is the one 1.0 keeps. The README's "Migrating from 0.x" sums up
@@ -69,7 +74,7 @@ it is. Each removed declaration has a one-line replacement.
 | `JSONPointer.appending(_:)` | `JSONPointer(tokens: pointer.tokens + [token])` |
 | `OrderedDictionary.contains(key:)` | `dictionary[key] != nil` |
 | `OrderedDictionary.dictionary` | `Dictionary(uniqueKeysWithValues: dictionary.map { ($0.key, $0.value) })` |
-| `OrderedDictionary.mapValues(_:)`, `compactMapValues(_:)`, `filter(_:)` | the `Collection` operations, which return arrays |
+| `OrderedDictionary.compactMapValues(_:)` | `OrderedDictionary(dictionary.compactMap { key, value in transform(value).map { (key, $0) } })` |
 
 These are internal now: `JSONValue.member(_:)`, `isStructured`, `typeName` and `isDeepEqual(to:)`;
 `NormalizedPath.appending(_:)`, `parent` and its `Comparable` conformance, which ordered paths for removal rather
