@@ -79,14 +79,23 @@ final class JSONTape {
         var entries: [Entry] = []
         entries.reserveCapacity(bytes.count / 16)
         var parser = JSONTextParser()
-        // Safety: `withUnsafeBufferPointer` keeps `buffer` valid for the closure, and the `Span` built from it cannot
-        // escape it. (It rethrows untyped, hence the `Result`.)
-        let result = bytes.withUnsafeBufferPointer { buffer in
-            Result { () throws(JSONValue.ParseError) in try parser.scanDocument(unsafe buffer.span, into: &entries) }
-        }
-        try result.get()
+        try Self.withSpan(of: bytes) { span in
+            Result { () throws(JSONValue.ParseError) in try parser.scanDocument(span, into: &entries) }
+        }.get()
         self.bytes = bytes
         self.entries = entries
+    }
+
+    /// Calls `body` with `bytes` as a `Span`. (`withUnsafeBufferPointer` rethrows untyped, so `body` returns a
+    /// `Result` for typed errors.)
+    private static func withSpan<R>(of bytes: [UInt8], _ body: (Span<UInt8>) -> R) -> R {
+        // Safety: `withUnsafeBufferPointer` keeps `buffer` valid for the closure, and the `Span` built from it cannot
+        // escape it. Swift 6.4 no longer counts `withUnsafeBufferPointer` itself as unsafe, only the use of the buffer.
+        #if compiler(>=6.4)
+        bytes.withUnsafeBufferPointer { buffer in body(unsafe buffer.span) }
+        #else
+        unsafe bytes.withUnsafeBufferPointer { buffer in body(unsafe buffer.span) }
+        #endif
     }
 
     /// The value at `entry` and everything in it, read from the bytes. The scan checked them, so this does not fail
@@ -94,11 +103,9 @@ final class JSONTape {
     func value(at entry: Int) throws(JSONValue.ParseError) -> JSONValue {
         var parser = JSONTextParser()
         parser.index = entries[entry].offset
-        // Safety: as in `init(bytes:)`.
-        let result = bytes.withUnsafeBufferPointer { buffer in
-            Result { () throws(JSONValue.ParseError) in try parser.parseValue(unsafe buffer.span) }
-        }
-        return try result.get()
+        return try Self.withSpan(of: bytes) { span in
+            Result { () throws(JSONValue.ParseError) in try parser.parseValue(span) }
+        }.get()
     }
 
     /// The text of the string at `entry`.
