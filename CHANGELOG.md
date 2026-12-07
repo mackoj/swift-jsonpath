@@ -31,6 +31,11 @@ Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
 
 ### Added
 
+- `JSONValueDecoder.decode(_:parsing:)` decodes a `Decodable` type from JSON text (`String`, `Span<UInt8>` or bytes)
+  without building a `JSONValue`: one pass checks the text, as `JSONValue(parsing:)` would and with the same errors,
+  into a flat list of its values, and strings and numbers are read from the bytes only when decoded. The check keeps
+  its own stack of open containers instead of recursing. Decoding the 1.4 MB store: 54.4 ms / 365k allocations on
+  main through a `JSONValue`, 43.4 ms / 285k after this release's other changes, 33.4 ms / 150k with `parsing:`.
 - `JSONValue.jsonBytes(prettyPrinted:sortedKeys:)` prints the UTF-8 bytes of the text `jsonString` holds, for a file
   or a socket, without making a `String`.
 - `JSONValue(parsing: Span<UInt8>)` parses borrowed UTF-8 bytes in place, every read bounds-checked (SE-0447). It is

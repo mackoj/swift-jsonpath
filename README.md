@@ -161,7 +161,13 @@ struct Book: Codable { let title: String; let price: Double }
 let books = try JSONValueDecoder().decode(Book.self, from: JSONPath("$.store.book[*]").values(in: document))
 let value = try JSONValue(encoding: books)        // keeps key order
 print(value.jsonString(prettyPrinted: true))
+let dune = try JSONValueDecoder().decode(Book.self, parsing: #"{"title": "Dune", "price": 9.99}"#)
 ```
+
+To decode a whole document, `decode(_:parsing:)` reads JSON text, a `Span<UInt8>` or bytes without building a
+`JSONValue` first: strings and numbers are read from the bytes only when a property asks for them. It decodes what
+`JSONValue(parsing:)` and `decode(_:from:)` would, and a parse error comes as the `underlyingError` of a
+`DecodingError.dataCorrupted`. On the 1.4 MB store of `Benchmarks/` it takes 33 ms where the two steps take 43 ms.
 
 ### Validation and errors
 

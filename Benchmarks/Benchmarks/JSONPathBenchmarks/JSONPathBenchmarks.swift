@@ -64,6 +64,20 @@ struct Book: Codable {
     var reviews: [Review]
 }
 
+/// The whole generated store, as a Codable model.
+struct Store: Codable {
+    struct Bicycle: Codable {
+        var color: String
+        var price: Double
+    }
+    struct Contents: Codable {
+        var book: [Book]
+        var bicycle: Bicycle
+    }
+    var store: Contents
+    var expensive: Int
+}
+
 let benchmarks: @Sendable () -> Void = {
     // Safety: `defaultConfiguration` is package-benchmark's `nonisolated(unsafe)` global; it is set here, in the
     // registration closure the benchmark runner calls once before running anything, so no benchmark reads it
@@ -192,6 +206,12 @@ let benchmarks: @Sendable () -> Void = {
     let books = try! JSONPath("$.store.book[*]").values(in: Fixtures.large)
     Benchmark("Decode books, large") { _ in
         blackHole(try JSONValueDecoder().decode(Book.self, from: books))
+    }
+    Benchmark("Decode store from text through a JSONValue, large") { _ in
+        blackHole(try JSONValueDecoder().decode(Store.self, from: JSONValue(parsing: Fixtures.largeText)))
+    }
+    Benchmark("Decode store from text, large") { _ in
+        blackHole(try JSONValueDecoder().decode(Store.self, parsing: Fixtures.largeText))
     }
     let decoded = try! JSONValueDecoder().decode(Book.self, from: books)
     Benchmark("Encode books, large") { _ in

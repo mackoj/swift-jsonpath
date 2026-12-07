@@ -65,7 +65,7 @@ extension JSONValue {
 /// The coding path of one decoder or encoder: its container's path, which the container builds once and its children
 /// share, and its own key or index. The whole path is built only when something reads it, usually an error, so a
 /// field decoded or encoded without error allocates nothing for its path.
-private struct LazyCodingPath {
+struct LazyCodingPath {
     enum Last {
         case none
         case key(any CodingKey)
@@ -86,7 +86,7 @@ private struct LazyCodingPath {
 
 // MARK: - Decoding
 
-private struct ValueDecoder: Decoder {
+struct ValueDecoder: Decoder {
     let value: JSONValue
     let path: LazyCodingPath
     let userInfo: [CodingUserInfoKey: Any]

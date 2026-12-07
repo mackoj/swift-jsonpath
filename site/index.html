@@ -498,11 +498,12 @@ try copy.set(1, at: NormalizedPath([&quot;store&quot;, &quot;book&quot;, 0, &quo
       </div>
 
       <div class="panel" role="tabpanel" id="panel-codable" aria-labelledby="tab-codable" hidden>
-        <p>Decode query results straight into your types, and encode them back without losing key order.</p>
+        <p>Decode query results, or whole documents straight from their text, into your types, and encode them back without losing key order.</p>
         <div class="code"><pre><code class="swift" data-readme>struct Book: Codable { let title: String; let price: Double }
 let books = try JSONValueDecoder().decode(Book.self, from: JSONPath(&quot;$.store.book[*]&quot;).values(in: document))
 let value = try JSONValue(encoding: books)        // keeps key order
-print(value.jsonString(prettyPrinted: true))</code></pre></div>
+print(value.jsonString(prettyPrinted: true))
+let dune = try JSONValueDecoder().decode(Book.self, parsing: #&quot;{&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99}&quot;#)</code></pre></div>
       </div>
 
       <div class="panel" role="tabpanel" id="panel-editors" aria-labelledby="tab-editors" hidden>
