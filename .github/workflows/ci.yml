@@ -14,14 +14,10 @@ concurrency:
 
 jobs:
   linux:
-    name: Linux (Swift ${{ matrix.swift }})
+    name: Linux (Swift 6.4)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # 6.2 is the declared minimum (Package.swift); 6.4 is the current release.
-        swift: ["6.2", "6.4"]
-    container: swift:${{ matrix.swift }}
+    # 6.4 is the declared minimum (Package.swift). Warnings are errors (`treatAllWarnings`).
+    container: swift:6.4
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,11 +28,13 @@ jobs:
         run: swift test
       - name: Release build
         run: swift build -c release
+      - name: Consumer package
+        run: swift test --package-path Consumer
 
   macos:
-    name: macOS
-    # Xcode 26 or later: the manifest needs Swift tools 6.2.
-    runs-on: macos-26
+    name: macOS (Xcode 27)
+    # Xcode 27 or later: the manifest needs Swift tools 6.4.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,5 +43,13 @@ jobs:
         run: swift build --build-tests
       - name: Test
         run: swift test
+      - name: Consumer package
+        run: swift test --package-path Consumer
+      - name: Apple platforms
+        # Builds the library for each platform the manifest declares, at its declared deployment target.
+        run: |
+          for platform in iOS tvOS watchOS visionOS; do
+            xcodebuild build -quiet -scheme swift-jsonpath -destination "generic/platform=$platform"
+          done
       - name: Architecture rules
         run: swift test --package-path Architecture

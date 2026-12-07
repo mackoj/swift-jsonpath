@@ -28,7 +28,7 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
 - Normalized paths, and **mutations** driven by paths: replace, remove, map, set by JSON Pointer.
 - `JSONValue`: an order-preserving JSON model with a strict RFC 8259 **parser**, a pretty printer
   and an order-preserving **Codable** bridge (`JSONValueDecoder` / `JSONValueEncoder`).
-- Swift 6.2+, strict concurrency and strict memory safety, typed parse errors, everything `Sendable`.
+- Swift 6.4+, strict concurrency and strict memory safety, typed parse errors, everything `Sendable`.
   Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+, visionOS 1+. On Linux it links nothing but the
   standard library and libm.
 
@@ -228,6 +228,9 @@ swift test
   Sextant-only APIs (tuples, `Decodable` coercion, in-place `JsonElement` mutation, internal compiler
   types) are adapted to the equivalent `JSONValue` / `JSONPath` APIs, and every adaptation is
   commented where it happens.
+- `swift test --package-path Consumer` builds a separate package that uses the library the way an app
+  does, through its public API only. Set `SWIFT_JSONPATH_VERSION` to a tag to test that release
+  from GitHub instead of the checkout.
 - `swift test --package-path Architecture` (macOS) checks the [architecture rules](docs/architecture-rules.md):
   the mechanical part of `CODING_STANDARDS.md` and `CONSTRAINTS.md`, written with
   [swift-llm-check](https://github.com/mackoj/swift-llm-check). CI runs them on macOS.

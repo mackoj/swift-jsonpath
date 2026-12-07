@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
@@ -34,7 +34,7 @@ let package = Package(
     swiftLanguageModes: [.v6]
 )
 
-// Swift 6.2 is the floor: `strictMemorySafety()` (SE-0458) and `treatAllWarnings(as:)` (SE-0480) need it.
+// Swift 6.4 is the floor; `strictMemorySafety()` (SE-0458) and `treatAllWarnings(as:)` (SE-0480) need 6.2 or later.
 var strictSettings: [SwiftSetting] {
     [
         .strictMemorySafety(),
