@@ -21,6 +21,10 @@ Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
 - `JSONValueDecoder` and `JSONValueEncoder` build a coding path only when something reads it, usually an error: a
   container builds its own once and its members share it. Decoding the books: 36.1 ms / 235k allocations → 30.0 ms /
   155k.
+- `JSONValueEncoder` builds its tree in one arena: containers refer to their value by index, a member or element that
+  encodes as a single value is stored in place, and objects and arrays start with room for 8 members. It used to
+  allocate a node object, and a storage object for each container, per value. Encoding the books: 45.4 ms / 405k
+  allocations → 31.6 ms / 205k.
 
 ### Added
 

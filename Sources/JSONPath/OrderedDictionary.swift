@@ -80,6 +80,20 @@ public struct OrderedDictionary<Key: Hashable, Value> {
 
     @inlinable public func contains(key: Key) -> Bool { position(of: key) != nil }
 
+    /// An ordered dictionary of `keys`, which must be unique, and their `values`, keeping both arrays as they are.
+    init(uniqueKeys keys: [Key], values: [Value]) {
+        orderedKeys = keys
+        orderedValues = values
+        positions =
+            keys.count > Self.linearSearchLimit ? Dictionary(uniqueKeysWithValues: zip(keys, keys.indices)) : [:]
+    }
+
+    /// Reserves room for `count` members, so adding up to that many does not grow the storage again.
+    mutating func reserveCapacity(_ count: Int) {
+        orderedKeys.reserveCapacity(count)
+        orderedValues.reserveCapacity(count)
+    }
+
     /// Calls `body` with the value for `key` in place, so a uniquely referenced value is not copied, or returns `nil`
     /// when there is no such key.
     mutating func modifyValue<R>(forKey key: Key, _ body: (inout Value) throws -> R) rethrows -> R? {
