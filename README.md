@@ -36,12 +36,33 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "0.1.0"),
+    .package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "1.0.0-rc.1"),
 ],
 targets: [
     .target(name: "MyTool", dependencies: [.product(name: "JSONPath", package: "swift-jsonpath")]),
 ]
 ```
+
+`1.0.0-rc.1` is the release candidate for 1.0: its API is the one 1.0 will keep. `from:` also accepts 1.0.0
+and later 1.x releases once they are out.
+
+### Migrating from 0.x
+
+- **Swift 6.4** (Xcode 27) is now the minimum; platform minimums are unchanged.
+- **Errors are typed.** Parsing, evaluating and `set(_:at:)` each throw one error type (table in
+  [Validation and errors](#validation-and-errors)), so `catch let error as JSONPath.ParseError` warns
+  that the cast always succeeds: write `catch { error.message }`. A `do` block that both compiles and
+  evaluates a path catches `any Error`; compile first to keep the types apart.
+- **A smaller API.** Conveniences that repeated the core API are gone, each with a one-line
+  replacement (the full table is in [CHANGELOG.md](CHANGELOG.md#removed)):
+
+| 0.x | 1.0 |
+|---|---|
+| `JSONPath.validate(text)` | `try JSONPath(text)`, then the `ParseError`'s `message` and `position` |
+| `path.firstValue(in: doc)`, `path.matches(doc)` | `try path.values(in: doc).first`, `!(try path.values(in: doc)).isEmpty` |
+| `doc.query("$.a")` | `try JSONPath("$.a").values(in: doc)` |
+| `doc.forEach(path) { … }` | `for value in try path.values(in: doc) { … }` |
+| `JSONValue(encoding: x)`, `doc.decode(as: T.self)` | `JSONValueEncoder().encode(x)`, `JSONValueDecoder().decode(T.self, from: doc)` |
 
 ## Usage
 
