@@ -2,13 +2,15 @@
 
 ## Unreleased
 
-### Swift 6.2 is the minimum
+### Swift 6.4 is the minimum
 
-- The package needs Swift 6.2 (`swift-tools-version: 6.2`, Xcode 26), up from 6.0. Swift 6.2 is the first toolchain
-  with the `strictMemorySafety()` (SE-0458) and `treatAllWarnings(as:)` (SE-0480) build settings, which the library
-  now builds with, alongside the `ExistentialAny`, `InternalImportsByDefault` and `MemberImportVisibility` upcoming
-  features. Platform minimums are unchanged: macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1.
-- CI builds Linux on Swift 6.2 and 6.4, and macOS on Xcode 26 or later.
+- The package needs Swift 6.4 (`swift-tools-version: 6.4`, Xcode 27), up from 6.0: 1.0 targets the current toolchain.
+  The library builds with the `strictMemorySafety()` (SE-0458) and `treatAllWarnings(as:)` (SE-0480) build settings,
+  alongside the `ExistentialAny`, `InternalImportsByDefault` and `MemberImportVisibility` upcoming features, so any
+  warning fails the build. Platform minimums are unchanged: macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1.
+- CI builds Linux on Swift 6.4, and macOS on Xcode 27 for every declared Apple platform.
+- `Consumer/`, a separate package that depends on this one the way an app does, checks that the public API is enough
+  for everyday use: parsing, an RFC 9535 query, a Jayway query, a JSON Pointer and a mutation.
 
 ### Performance
 

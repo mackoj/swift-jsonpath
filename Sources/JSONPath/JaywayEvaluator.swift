@@ -308,7 +308,7 @@ enum JaywayValue {
     }
 
     static func describe(_ double: Double) -> String {
-        if double.rounded() == double, abs(double) < 1e15 { return String(Int(double)) + ".0" }
+        if double.rounded() == double, abs(double) < 1e15 { return String(Int64(double)) + ".0" }
         return String(double)
     }
 
