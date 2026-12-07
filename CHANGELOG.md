@@ -25,9 +25,14 @@ Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
   encodes as a single value is stored in place, and objects and arrays start with room for 8 members. It used to
   allocate a node object, and a storage object for each container, per value. Encoding the books: 45.4 ms / 405k
   allocations → 31.6 ms / 205k.
+- JSON printing writes UTF-8 bytes into one buffer, copies the bytes of a string that need no escaping a run at a
+  time and writes integers digit by digit, instead of appending to a `String` piece by piece. `jsonString`: 14.8 ms →
+  3.7 ms; pretty and sorted: 22–44 ms (noisy on main) → 7.1 ms.
 
 ### Added
 
+- `JSONValue.jsonBytes(prettyPrinted:sortedKeys:)` prints the UTF-8 bytes of the text `jsonString` holds, for a file
+  or a socket, without making a `String`.
 - `JSONValue(parsing: Span<UInt8>)` parses borrowed UTF-8 bytes in place, every read bounds-checked (SE-0447). It is
   the primary entry point for bytes; `JSONValue(parsing: some Collection<UInt8>)` stays and now reads contiguous
   collections in place instead of copying them into an `Array` first.

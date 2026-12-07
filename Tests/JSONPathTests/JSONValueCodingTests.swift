@@ -141,6 +141,31 @@ struct JSONValueCodingTests {
         #expect(try JSONValue(encoding: infinite)[1]?["reviews"]?[0]?["stars"] == 1)
     }
 
+    @Test func printsEveryKindOfValue() throws {
+        // Given strings that need escaping, multibyte text, every number shape and empty containers
+        let value: JSONValue = [
+            "text": .string("quote \" backslash \\ slash / tab \t newline \n bell \u{07} nul \u{00} é 🎈"),
+            "integers": [0, 7, -42, .integer(Int.max), .integer(Int.min)],
+            "numbers": [.number(2.5), .number(-0.125), .number(1e20), .number(3), .number(-0.0), .number(1e-7)],
+            "other": [true, false, nil, [], [:], .number(.infinity)],
+        ]
+
+        // When it is printed compactly and pretty
+        let compact = value.jsonString
+        let pretty = value.jsonString(prettyPrinted: true, sortedKeys: true)
+
+        // Then the text is exactly what it was
+        #expect(
+            compact
+                == #"{"text":"quote \" backslash \\ slash / tab \t newline \n bell \u0007 nul \u0000 é 🎈","integers":[0,7,-42,9223372036854775807,-9223372036854775808],"numbers":[2.5,-0.125,1e+20,3,0,1e-07],"other":[true,false,null,[],{},null]}"#
+        )
+        #expect(pretty.hasPrefix("{\n  \"integers\": [\n    0,\n    7,"))
+        #expect(
+            pretty.hasSuffix(
+                "\"text\": \"quote \\\" backslash \\\\ slash / tab \\t newline \\n bell \\u0007 nul \\u0000 é 🎈\"\n}"))
+        #expect(try JSONValue(parsing: compact) == JSONValue(parsing: pretty))
+    }
+
     @Test func prettyPrinting() throws {
         let value: JSONValue = ["b": [1, ["c": true]], "a": [:], "e": []]
         #expect(

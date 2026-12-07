@@ -65,18 +65,21 @@ try JSONPath("$.store.book[?match(@.author, '.*Tolkien')].title").values(in: doc
 try JSONPath("$.store.book[?count(@.isbn) > 0].title").values(in: document)
 ```
 
-### Parsing bytes
+### Parsing and printing bytes
 
 `JSONValue(parsing:)` reads a `String`, a `Span<UInt8>` or any collection of UTF-8 bytes. Reach for
 the `Span` form with bytes you already hold: it parses them in place, every read bounds-checked,
 without copying them. Parse errors are typed: a `catch` gets a `JSONValue.ParseError` with the byte
-offset, and `JSONPath(_:)` and `JSONPointer(_:)` likewise throw their own `ParseError`.
+offset, and `JSONPath(_:)` and `JSONPointer(_:)` likewise throw their own `ParseError`. The other way,
+`jsonBytes(prettyPrinted:sortedKeys:)` prints the UTF-8 bytes of the text `jsonString` would hold, for a file or a
+socket.
 
 ```swift
 let bytes = Array(#"{"id": 7, "tags": ["a", "b"]}"#.utf8)
 do {
     let value = try JSONValue(parsing: bytes.span)   // `Array.span`: macOS 26, iOS 26 and later
     value["id"]                                       // 7
+    value.jsonBytes()                                 // Array(#"{"id":7,"tags":["a","b"]}"#.utf8)
 } catch {
     print(error.offset, error.message)                // `error` is a JSONValue.ParseError
 }

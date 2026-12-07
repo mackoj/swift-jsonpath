@@ -101,6 +101,9 @@ let benchmarks: @Sendable () -> Void = {
     Benchmark("Print JSON, large") { _ in
         blackHole(Fixtures.large.jsonString)
     }
+    Benchmark("Print JSON as bytes, large") { _ in
+        blackHole(Fixtures.large.jsonBytes())
+    }
     Benchmark("Print JSON pretty and sorted, large") { _ in
         blackHole(Fixtures.large.jsonString(prettyPrinted: true, sortedKeys: true))
     }
