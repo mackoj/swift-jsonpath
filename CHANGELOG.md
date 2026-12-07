@@ -47,6 +47,30 @@ Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
   the primary entry point for bytes; `JSONValue(parsing: some Collection<UInt8>)` stays and now reads contiguous
   collections in place instead of copying them into an `Array` first.
 
+### Removed
+
+1.0 keeps the smallest public API that covers every use (#32): adding API later is not a breaking change, removing
+it is. Each removed declaration has a one-line replacement.
+
+| Removed | Write instead |
+|---|---|
+| `JSONPath.validate(_:dialect:)` | `try JSONPath(_:dialect:)`, and read the typed `JSONPath.ParseError`'s `message` and `position` |
+| `JSONPath.firstValue(in:)` | `try path.values(in: root).first` |
+| `JSONPath.matches(_:)` | `try !path.values(in: root).isEmpty` |
+| `JSONValue.query(_:dialect:)`, `JSONValue.query(_:)` | `try JSONPath(_:dialect:).values(in: value)` |
+| `JSONValue.forEach(_:_:)` | `for value in try path.values(in: root)` |
+| `JSONValue(encoding:)` | `try JSONValueEncoder().encode(value)` |
+| `JSONValue.decode(as:)` | `try JSONValueDecoder().decode(T.self, from: value)` |
+| `JSONPointer.appending(_:)` | `JSONPointer(tokens: pointer.tokens + [token])` |
+| `OrderedDictionary.contains(key:)` | `dictionary[key] != nil` |
+| `OrderedDictionary.dictionary` | `Dictionary(uniqueKeysWithValues: dictionary.map { ($0.key, $0.value) })` |
+| `OrderedDictionary.mapValues(_:)`, `compactMapValues(_:)`, `filter(_:)` | the `Collection` operations, which return arrays |
+
+These are internal now: `JSONValue.member(_:)`, `isStructured`, `typeName` and `isDeepEqual(to:)`;
+`NormalizedPath.appending(_:)`, `parent` and its `Comparable` conformance, which ordered paths for removal rather
+than meaningfully; and the initializers of values only the library creates: `JSONPath.ParseError`,
+`JSONPath.EvaluationError`, `JSONPath.Node` and `JSONPath.Token`.
+
 ### Changed
 
 - Parsing throws typed errors (SE-0413): `JSONValue(parsing:)` throws `JSONValue.ParseError`, `JSONPath(_:dialect:)`

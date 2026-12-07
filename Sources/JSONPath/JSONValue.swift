@@ -49,7 +49,7 @@ extension JSONValue {
 
     /// Object member lookup comparing names by Unicode code points (as JSON requires) rather than
     /// Swift's canonical equivalence (`"ü" == "u\u{308}"`).
-    public func member(_ name: String) -> JSONValue? {
+    func member(_ name: String) -> JSONValue? {
         guard case .object(let object) = self, let entry = object.entry(forKey: name),
             entry.key.unicodeScalars.elementsEqual(name.unicodeScalars)
         else { return nil }
@@ -63,7 +63,7 @@ extension JSONValue {
     }
 
     /// `true` for objects and arrays.
-    public var isStructured: Bool {
+    var isStructured: Bool {
         switch self {
         case .array, .object: true
         default: false

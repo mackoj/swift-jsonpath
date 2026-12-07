@@ -180,7 +180,7 @@ struct RFC9535Evaluator {
 
 extension JSONValue {
     /// JSON value equality: numbers compare by value (`1 == 1.0`), objects ignore member order.
-    public func isDeepEqual(to other: JSONValue) -> Bool {
+    func isDeepEqual(to other: JSONValue) -> Bool {
         switch (self, other) {
         case (.integer(let a), .integer(let b)): return a == b
         case (.integer, .number), (.number, .integer), (.number, .number):

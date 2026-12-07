@@ -40,7 +40,7 @@ extension JSONPath {
         /// The run's range in the text passed to ``JSONPath/tokens(in:dialect:)``.
         public let range: Range<String.Index>
 
-        public init(kind: Kind, range: Range<String.Index>) {
+        init(kind: Kind, range: Range<String.Index>) {
             self.kind = kind
             self.range = range
         }

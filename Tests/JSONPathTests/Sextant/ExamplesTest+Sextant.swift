@@ -140,7 +140,7 @@ struct ExamplesTestPorted: SextantTestCase {
             "increment": { input in input["input"]?.intValue.map { $0 + 1 } },
         ]
         var results: [Int] = []
-        try json.forEach(jayway("$[?(@.name)]")) { operation in
+        for operation in try jayway("$[?(@.name)]").values(in: json) {
             if let name = operation["name"]?.stringValue, let function = operations[name] {
                 results.append(function(operation) ?? 0)
             }
@@ -154,7 +154,7 @@ struct ExamplesTestPorted: SextantTestCase {
         #expect(persons[0]["name"] == "Rocco")
         #expect(persons[0]["age"] == 42)
         #expect(persons[1]["name"] == "John")
-        #expect(try jayway("$[1]").firstValue(in: root)?["age"] == 36)
+        #expect(try jayway("$[1]").values(in: root).first?["age"] == 36)
     }
 
     @Test func testSimple16_codable() throws {
@@ -173,13 +173,13 @@ struct ExamplesTestPorted: SextantTestCase {
     }
 
     @Test func testSimple17_validate() {
-        #expect(JSONPath.validate("$", dialect: .jayway) == nil)
-        #expect(JSONPath.validate("", dialect: .jayway) == "Path must start with $ or @")
-        #expect(JSONPath.validate("$.", dialect: .jayway) == "Path must not end with a '.' or '..'")
-        #expect(JSONPath.validate("$..", dialect: .jayway) == "Path must not end with a '.' or '..'")
+        #expect(parseErrorMessage("$", dialect: .jayway) == nil)
+        #expect(parseErrorMessage("", dialect: .jayway) == "Path must start with $ or @")
+        #expect(parseErrorMessage("$.", dialect: .jayway) == "Path must not end with a '.' or '..'")
+        #expect(parseErrorMessage("$..", dialect: .jayway) == "Path must not end with a '.' or '..'")
         #expect(
-            JSONPath.validate("$.store.book[[", dialect: .jayway) == "Could not parse token starting at position 12.")
-        #expect(JSONPath.validate("@.category", dialect: .jayway) == nil)
+            parseErrorMessage("$.store.book[[", dialect: .jayway) == "Could not parse token starting at position 12.")
+        #expect(parseErrorMessage("@.category", dialect: .jayway) == nil)
     }
 
     @Test func testSimple18_mapToScalar() throws {
@@ -190,10 +190,10 @@ struct ExamplesTestPorted: SextantTestCase {
 
     @Test func testSimple19_exists() throws {
         let root = try JSONValue(parsing: #"{"users":[{"name":"John","age":30},{"name":"Jane","age":29}]}"#)
-        #expect(try jayway("$..nothing").matches(root) == false)
-        #expect(try jayway("$..name").matches(root))
-        #expect(try jayway("$..nothing").firstValue(in: root) == nil)
-        #expect(try jayway("$..name").firstValue(in: root) == "John")
+        #expect(try jayway("$..nothing").values(in: root).isEmpty)
+        #expect(try !jayway("$..name").values(in: root).isEmpty)
+        #expect(try jayway("$..nothing").values(in: root).first == nil)
+        #expect(try jayway("$..name").values(in: root).first == "John")
     }
 }
 

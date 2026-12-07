@@ -53,16 +53,6 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
-    /// Returns a description of why `expression` is invalid, or `nil` if it is valid.
-    public static func validate(_ expression: String, dialect: Dialect = .rfc9535) -> String? {
-        do {
-            _ = try JSONPath(expression, dialect: dialect)
-            return nil
-        } catch {
-            return error.message
-        }
-    }
-
     /// A normalized rendering of the path: `$['store']['book'][*]`.
     public var description: String {
         switch dialect {
@@ -86,7 +76,7 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
         public let location: NormalizedPath?
         public let value: JSONValue
 
-        public init(location: NormalizedPath?, value: JSONValue) {
+        init(location: NormalizedPath?, value: JSONValue) {
             self.location = location
             self.value = value
         }
@@ -114,16 +104,6 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
         try nodes(in: root).compactMap(\.location)
     }
 
-    /// The first selected value, or `nil` when nothing matches.
-    public func firstValue(in root: JSONValue) throws -> JSONValue? {
-        try values(in: root).first
-    }
-
-    /// `true` when at least one node is selected.
-    public func matches(_ root: JSONValue) throws -> Bool {
-        try !values(in: root).isEmpty
-    }
-
     /// Paths are equal when they have the same dialect and the same normalized form,
     /// regardless of spelling (`$.a` == `$['a']`).
     public static func == (lhs: JSONPath, rhs: JSONPath) -> Bool {
@@ -143,7 +123,7 @@ extension JSONPath {
         /// The offset (in Unicode scalars) where the problem was detected.
         public let position: Int
 
-        public init(message: String, position: Int) {
+        init(message: String, position: Int) {
             self.message = message
             self.position = position
         }
@@ -156,22 +136,10 @@ extension JSONPath {
     public struct EvaluationError: Error, Hashable, Sendable, CustomStringConvertible {
         public let message: String
 
-        public init(_ message: String) {
+        init(_ message: String) {
             self.message = message
         }
 
         public var description: String { message }
-    }
-}
-
-extension JSONValue {
-    /// Evaluates a JSONPath expression against this value.
-    public func query(_ path: String, dialect: JSONPath.Dialect = .rfc9535) throws -> [JSONValue] {
-        try JSONPath(path, dialect: dialect).values(in: self)
-    }
-
-    /// Evaluates a compiled JSONPath against this value.
-    public func query(_ path: JSONPath) throws -> [JSONValue] {
-        try path.values(in: self)
     }
 }

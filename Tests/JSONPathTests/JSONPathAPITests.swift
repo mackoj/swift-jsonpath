@@ -158,9 +158,8 @@ struct JSONPathAPITests {
                 "$['store']['book'][0]['author']", "$['store']['book'][2]['author']",
             ])
         #expect(try path.paths(in: Self.store).first?.jsonPointer.description == "/store/book/0/author")
-        #expect(try path.matches(Self.store))
-        #expect(try JSONPath("$.nope").firstValue(in: Self.store) == nil)
-        #expect(try Self.store.query("$..price").count == 4)
+        #expect(try JSONPath("$.nope").values(in: Self.store).isEmpty)
+        #expect(try JSONPath("$..price").values(in: Self.store).count == 4)
     }
 
     @Test func dialectDifferences() throws {
@@ -211,8 +210,8 @@ struct JSONPathAPITests {
         } catch {
             #expect(error.position > 0)
         }
-        #expect(JSONPath.validate("$.ok") == nil)
-        #expect(JSONPath.validate("$.") != nil)
+        #expect(parseErrorMessage("$.ok") == nil)
+        #expect(parseErrorMessage("$.") != nil)
     }
 
     @Test func functionErrorsAreEvaluationErrors() {
@@ -233,7 +232,7 @@ struct JSONPathAPITests {
 struct AnyDialectTests {
     @Test func anRFCOnlyPathIsRFC9535() throws {
         // Given a union with a wildcard, which only RFC 9535 parses
-        #expect(JSONPath.validate("$[*, 0]", dialect: .jayway) != nil)
+        #expect(parseErrorMessage("$[*, 0]", dialect: .jayway) != nil)
 
         // When
         let path = try JSONPath(anyDialect: "$[*, 0]")
@@ -245,7 +244,7 @@ struct AnyDialectTests {
 
     @Test func aJaywayOnlyPathIsJayway() throws {
         // Given a Jayway path function, which RFC 9535 rejects
-        #expect(JSONPath.validate("$.numbers.length()") != nil)
+        #expect(parseErrorMessage("$.numbers.length()") != nil)
 
         // When
         let path = try JSONPath(anyDialect: "$.numbers.length()")
@@ -269,15 +268,19 @@ struct AnyDialectTests {
 
     @Test func aPathInvalidInBothDialectsThrowsTheRFC9535Error() {
         // Given a path neither Dialect parses, each with its own message
-        let rfcError = JSONPath.ParseError(message: "Unexpected end of query", position: 4)
-        #expect(JSONPath.validate("$.a[") == rfcError.message)
-        let jaywayMessage = JSONPath.validate("$.a[", dialect: .jayway)
-        #expect(jaywayMessage != nil && jaywayMessage != rfcError.message)
+        let rfcMessage = "Unexpected end of query"
+        #expect(parseErrorMessage("$.a[") == rfcMessage)
+        let jaywayMessage = parseErrorMessage("$.a[", dialect: .jayway)
+        #expect(jaywayMessage != nil && jaywayMessage != rfcMessage)
 
-        // When / Then
-        #expect(throws: rfcError) {
+        // When
+        let error = #expect(throws: JSONPath.ParseError.self) {
             try JSONPath(anyDialect: "$.a[")
         }
+
+        // Then
+        #expect(error?.message == rfcMessage)
+        #expect(error?.position == 4)
     }
 }
 
@@ -324,12 +327,11 @@ struct MutationTests {
         #expect(original["store"]?["book"]?[99]?["price"] == 99)
     }
 
-    @Test func normalizedPathSubscriptAndOrdering() throws {
+    @Test func normalizedPathSubscriptAndDescription() throws {
         let value: JSONValue = ["a": [["b": 1]]]
         let path: NormalizedPath = ["a", 0, "b"]
         #expect(value[path] == 1)
         #expect(path.description == "$['a'][0]['b']")
-        #expect(NormalizedPath(["a", 1]) > NormalizedPath(["a", 0]))
         #expect(NormalizedPath(["it's"]).description == #"$['it\'s']"#)
     }
 }
@@ -353,7 +355,7 @@ struct OrderedDictionaryTests {
         #expect(dictionary.keys == kept)
         #expect(dictionary.values == [-1, count - 2, count - 1])
         #expect(kept.map { dictionary[$0] } == [-1, count - 2, count - 1])
-        #expect(removed.allSatisfy { dictionary[$0] == nil && !dictionary.contains(key: $0) })
+        #expect(removed.allSatisfy { dictionary[$0] == nil && !dictionary.keys.contains($0) })
     }
 
     @Test(arguments: [3, 20])

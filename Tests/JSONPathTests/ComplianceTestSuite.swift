@@ -1,5 +1,5 @@
 import Foundation
-import JSONPath
+@testable import JSONPath
 import Testing
 
 /// Runs the official JSONPath Compliance Test Suite (RFC 9535) against the `.rfc9535` dialect.

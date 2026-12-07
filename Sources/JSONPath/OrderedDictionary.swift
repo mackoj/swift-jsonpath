@@ -78,8 +78,6 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         return orderedValues.remove(at: position)
     }
 
-    @inlinable public func contains(key: Key) -> Bool { position(of: key) != nil }
-
     /// An ordered dictionary of `keys`, which must be unique, and their `values`, keeping both arrays as they are.
     init(uniqueKeys keys: [Key], values: [Value]) {
         orderedKeys = keys
@@ -107,31 +105,6 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         guard let position = position(of: key) else { return nil }
         return (orderedKeys[position], orderedValues[position])
     }
-
-    @inlinable public func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> OrderedDictionary<Key, T> {
-        var result = OrderedDictionary<Key, T>()
-        for (key, value) in self { result[key] = try transform(value) }
-        return result
-    }
-
-    @inlinable public func compactMapValues<T>(_ transform: (Value) throws -> T?) rethrows -> OrderedDictionary<Key, T>
-    {
-        var result = OrderedDictionary<Key, T>()
-        for (key, value) in self {
-            if let value = try transform(value) { result[key] = value }
-        }
-        return result
-    }
-
-    @inlinable public func filter(_ isIncluded: ((key: Key, value: Value)) throws -> Bool) rethrows -> OrderedDictionary
-    {
-        var result = OrderedDictionary()
-        for element in self where try isIncluded(element) { result[element.key] = element.value }
-        return result
-    }
-
-    /// An unordered view of the contents.
-    @inlinable public var dictionary: [Key: Value] { Dictionary(uniqueKeysWithValues: zip(orderedKeys, orderedValues)) }
 }
 
 extension OrderedDictionary: RandomAccessCollection {

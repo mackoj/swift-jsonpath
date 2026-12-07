@@ -30,7 +30,7 @@ extension JSONValue {
         var seen = Set<NormalizedPath>()
         let locations = try path.nodes(in: self).compactMap(\.location).filter { seen.insert($0).inserted }
         // Apply deepest / last-index first so earlier locations stay valid while removing.
-        for location in locations.sorted(by: >) {
+        for location in locations.sorted(by: { NormalizedPath.removalOrder($1, $0) }) {
             guard let current = self[location] else { continue }
             if let replacement = try transform(current) {
                 try set(replacement, at: location)
@@ -39,11 +39,6 @@ extension JSONValue {
             }
         }
         return locations.count
-    }
-
-    /// Calls `body` for every value selected by `path`.
-    public func forEach(_ path: JSONPath, _ body: (JSONValue) throws -> Void) throws {
-        for node in try path.nodes(in: self) { try body(node.value) }
     }
 
     // MARK: - Location driven
@@ -180,7 +175,7 @@ extension JSONValue {
     }
 
     /// The JSON type name: `object`, `array`, `string`, `number`, `boolean` or `null`.
-    public var typeName: String {
+    var typeName: String {
         switch self {
         case .null: "null"
         case .bool: "boolean"

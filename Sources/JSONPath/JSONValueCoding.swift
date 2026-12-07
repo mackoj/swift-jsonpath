@@ -58,18 +58,6 @@ public struct JSONValueEncoder: Sendable {
     }
 }
 
-extension JSONValue {
-    /// Encodes any `Encodable` value as a `JSONValue`, preserving key order.
-    public init(encoding value: some Encodable) throws {
-        self = try JSONValueEncoder().encode(value)
-    }
-
-    /// Decodes this value as `T`.
-    public func decode<T: Decodable>(as type: T.Type = T.self) throws -> T {
-        try JSONValueDecoder().decode(type, from: self)
-    }
-}
-
 // MARK: - Coding paths
 
 /// The coding path of one decoder or encoder: its container's path, which the container builds once and its children

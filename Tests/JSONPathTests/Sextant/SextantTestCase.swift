@@ -1,7 +1,7 @@
 // Harness for the tests ported from Sextant (https://github.com/KittyMac/Sextant),
 // MIT License, Copyright (c) 2021 Rocco Bowling. The shared documents come from Sextant's TestsBase.
 
-import JSONPath
+@testable import JSONPath
 import Testing
 
 /// The documents Sextant's `TestsBase` makes available to every test.
