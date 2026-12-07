@@ -1,5 +1,8 @@
-/// Any JSON value. Used wherever the Arazzo Specification allows `Any`
-/// (parameter values, request body payloads, specification extensions, JSON Schemas).
+/// A JSON value, with object members in document order.
+///
+/// An integer that fits in `Int` is ``integer(_:)``; any other number is ``number(_:)``. `==` compares cases and
+/// object members regardless of order, so `.integer(1) != .number(1)`; JSONPath filters compare numbers by value.
+/// `JSONValue` is a `Sendable` value type: copies are cheap until one changes.
 public enum JSONValue: Hashable, Sendable {
     case null
     case bool(Bool)

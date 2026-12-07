@@ -7,7 +7,9 @@ struct RFC9535Evaluator {
 
     /// The selected nodes. Without `tracksLocations` every location is `nil`: building them costs an allocation per
     /// visited node, and filters, functions and ``JSONPath/values(in:)`` read values only.
-    func evaluate(_ query: JSONPath.Query, current: JSONValue, tracksLocations: Bool = false) throws -> [Node] {
+    func evaluate(
+        _ query: JSONPath.Query, current: JSONValue, tracksLocations: Bool = false
+    ) throws(JSONPath.EvaluationError) -> [Node] {
         var nodes = [Node(location: tracksLocations ? .root : nil, value: query.root == .root ? root : current)]
         for segment in query.segments {
             var next: [Node] = []
@@ -261,10 +263,10 @@ enum RFC9535Functions {
     static func arguments(
         _ call: JSONPath.FunctionCall, current: JSONValue, root: JSONValue, jayway: JaywayEvaluator?,
         regexes: RegexCache
-    ) throws -> [Argument] {
+    ) throws(JSONPath.EvaluationError) -> [Argument] {
         let rfc = RFC9535Evaluator(root: root, regexes: regexes)
         let parameters = signatures[call.name]?.parameters ?? []
-        return try call.arguments.enumerated().map { index, argument in
+        return try call.arguments.enumerated().map { (index, argument) throws(JSONPath.EvaluationError) -> Argument in
             let parameter = index < parameters.count ? parameters[index] : .value
             switch argument {
             case .literal(let value, _):
@@ -298,7 +300,7 @@ enum RFC9535Functions {
     static func evaluateValue(
         _ call: JSONPath.FunctionCall, current: JSONValue, root: JSONValue, jayway: JaywayEvaluator?,
         regexes: RegexCache
-    ) throws -> JSONValue? {
+    ) throws(JSONPath.EvaluationError) -> JSONValue? {
         let args = try arguments(call, current: current, root: root, jayway: jayway, regexes: regexes)
         switch call.name {
         case "length":
@@ -324,7 +326,7 @@ enum RFC9535Functions {
     static func evaluateLogical(
         _ call: JSONPath.FunctionCall, current: JSONValue, root: JSONValue, jayway: JaywayEvaluator?,
         regexes: RegexCache
-    ) throws -> Bool {
+    ) throws(JSONPath.EvaluationError) -> Bool {
         let args = try arguments(call, current: current, root: root, jayway: jayway, regexes: regexes)
         switch call.name {
         case "match", "search":

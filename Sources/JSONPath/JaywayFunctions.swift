@@ -4,13 +4,18 @@ enum JaywayFunctions {
         "avg", "stddev", "sum", "min", "max", "concat", "length", "size", "append", "keys", "first", "last", "index",
     ]
 
-    static func invoke(_ call: JSONPath.FunctionCall, input: JSONValue, evaluator: JaywayEvaluator) throws -> JSONValue
-    {
+    static func invoke(
+        _ call: JSONPath.FunctionCall, input: JSONValue, evaluator: JaywayEvaluator
+    ) throws(JSONPath.EvaluationError) -> JSONValue {
         let name = call.name.lowercased()
-        func arguments() throws -> [JSONValue] {
-            try call.arguments.map { try argument($0, input: input, evaluator: evaluator) }
+        func arguments() throws(JSONPath.EvaluationError) -> [JSONValue] {
+            var values: [JSONValue] = []
+            for argument in call.arguments {
+                values.append(try Self.argument(argument, input: input, evaluator: evaluator))
+            }
+            return values
         }
-        func numerals() throws -> [Double] {
+        func numerals() throws(JSONPath.EvaluationError) -> [Double] {
             var values: [Double] = []
             if case .array(let array) = input { values += array.compactMap(\.doubleValue) }
             for argument in try arguments() {
@@ -98,7 +103,7 @@ enum JaywayFunctions {
 
     static func argument(
         _ argument: JSONPath.FunctionArgument, input: JSONValue, evaluator: JaywayEvaluator
-    ) throws
+    ) throws(JSONPath.EvaluationError)
         -> JSONValue
     {
         switch argument {

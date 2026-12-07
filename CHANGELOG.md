@@ -79,6 +79,15 @@ than meaningfully; and the initializers of values only the library creates: `JSO
   and `JSONPath(anyDialect:)` throw `JSONPath.ParseError`, `JSONPointer(_:)` throws `JSONPointer.ParseError`. Existing
   code compiles unchanged; a `catch let error as JSONPath.ParseError` now warns that the cast always succeeds, so
   write `catch { error.position }` instead.
+- Evaluation and mutation throw typed errors too: `nodes(in:)`, `values(in:)`, `paths(in:)`, `replace(_:with:)` and
+  `remove(_:)` throw `JSONPath.EvaluationError`, and `set(_:at:)` throws `JSONValue.MutationError`. A `catch` reads
+  `error.message` without a cast. `map(_:_:)` and the `Codable` bridge still throw `any Error`, since they pass on
+  the errors of your closures and types. A `do` block that both compiles a path and evaluates it catches `any Error`;
+  compile it first to keep the types apart.
+- `replace(_:with:)` and `remove(_:)` no longer go through `map`; they change the same locations in the same order.
+- README, "Behaviour", documents and tests pin result order, missing versus `null`, duplicate keys, number precision,
+  the order of mutations and what a throwing `map` leaves behind. The Jayway section lists where the `jayway`
+  dialect differs from Java Jayway.
 - The JSON parser reads its input through `Span` instead of an `UnsafeBufferPointer`; the only unsafe code left is
   the hand-off from `String.withUTF8` / `withContiguousStorageIfAvailable` and the copy into `String(decoding:)`,
   each with its safety invariant commented.
