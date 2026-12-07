@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.1 (2026-12-08)
+
+The release candidate for 1.0: the public API is the one 1.0 keeps. The README's "Migrating from 0.x" sums up
+what changes for callers.
 
 ### Swift 6.4 is the minimum
 
