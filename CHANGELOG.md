@@ -27,7 +27,7 @@ Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
   allocations → 31.6 ms / 205k.
 - JSON printing writes UTF-8 bytes into one buffer, copies the bytes of a string that need no escaping a run at a
   time and writes integers digit by digit, instead of appending to a `String` piece by piece. `jsonString`: 14.8 ms →
-  3.7 ms; pretty and sorted: 22–44 ms (noisy on main) → 7.1 ms.
+  3.7 ms; pretty and sorted: 23.9 ms → 7.2 ms.
 
 ### Added
 
