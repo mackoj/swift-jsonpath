@@ -5,7 +5,8 @@
 [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fmackoj%2Fswift-jsonpath%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/mackoj/swift-jsonpath)
 
 **[Website](https://mackoj.github.io/swift-jsonpath/)** ·
-**[API reference](https://swiftpackageindex.com/mackoj/swift-jsonpath/documentation/jsonpath)**
+**[API reference](https://swiftpackageindex.com/mackoj/swift-jsonpath/documentation/jsonpath)** ·
+**[Cheat sheet](CHEATSHEET.md)**
 
 A complete JSONPath implementation in pure Swift — no Foundation, no dependencies — supporting both
 the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC 6901) alongside it.
@@ -200,6 +201,17 @@ let query = "$[?@.price < 10].title"
 for token in JSONPath.tokens(in: query) {
     print(token.kind, query[token.range])    // root $, bracket [, punctuation ?, current @, …
 }
+```
+
+### Cheat sheet
+
+[CHEATSHEET.md](CHEATSHEET.md) sums up the syntax of both dialects and JSON Pointer, each example with what it selects
+from a sample document. The library ships the same Markdown as `JSONPath.cheatSheet`, so an app can show it next to a
+field where people type paths. It has headings and tables: render it with a view that supports GitHub-flavoured
+Markdown, as SwiftUI's `Text` renders inline Markdown only.
+
+```swift
+let help = JSONPath.cheatSheet                  // the text of CHEATSHEET.md
 ```
 
 ## Tests
