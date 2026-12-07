@@ -35,14 +35,24 @@ public struct JSONValueDecoder: Sendable {
 ///
 /// `Sendable`, so one encoder can be shared across tasks. Not `Hashable`: `userInfo` holds `any Sendable` values.
 public struct JSONValueEncoder: Sendable {
+    /// How a `nil` optional property is written.
+    public enum NilEncoding: Hashable, Sendable {
+        /// Leave the member out, as synthesized `Encodable` conformances ask: the default.
+        case omit
+        /// Write the member with a `null` value, as swift-serialization's macros do.
+        case null
+    }
+
     public var userInfo: [CodingUserInfoKey: any Sendable]
+    /// How a `nil` optional property is written: left out (``NilEncoding/omit``, the default) or as `null`.
+    public var nilEncoding: NilEncoding = .omit
 
     public init(userInfo: [CodingUserInfoKey: any Sendable] = [:]) {
         self.userInfo = userInfo
     }
 
     public func encode<T: Encodable>(_ value: T) throws -> JSONValue {
-        let encoder = ValueEncoder(userInfo: userInfo)
+        let encoder = ValueEncoder(userInfo: userInfo, writesNil: nilEncoding == .null)
         try encoder.encode(value)
         return encoder.arena.value(at: EncodingArena.root)
     }
@@ -340,6 +350,12 @@ private final class EncodingArena {
     static let root = 0
     static let initialCapacity = 8
     private var slots: [Slot] = [.empty]
+    /// Whether a `nil` optional member is written as `null` rather than left out.
+    let writesNil: Bool
+
+    init(writesNil: Bool) {
+        self.writesNil = writesNil
+    }
 
     func makeSlot() -> Int {
         slots.append(.empty)
@@ -417,8 +433,8 @@ private struct ValueEncoder: Encoder {
 
     var codingPath: [any CodingKey] { path.resolved }
 
-    init(userInfo: [CodingUserInfoKey: any Sendable]) {
-        arena = EncodingArena()
+    init(userInfo: [CodingUserInfoKey: any Sendable], writesNil: Bool) {
+        arena = EncodingArena(writesNil: writesNil)
         slot = EncodingArena.root
         path = LazyCodingPath(parent: [], last: .none)
         self.userInfo = userInfo
@@ -491,6 +507,60 @@ private struct KeyedEncoder<Key: CodingKey>: KeyedEncodingContainerProtocol {
     }
 
     mutating func encodeNil(forKey key: Key) throws { set(.null, key) }
+
+    // Synthesized conformances encode an optional property with `encodeIfPresent`, whose default implementations leave
+    // a `nil` out. These write it as `null` when the encoder asks for it.
+    mutating func encodeIfPresent(_ value: Bool?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: String?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Double?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Float?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+
+    /// A `nil` optional property: `null`, or nothing.
+    private func absent(_ key: Key) {
+        if encoder.arena.writesNil { set(.null, key) }
+    }
+
     mutating func encode(_ value: Bool, forKey key: Key) throws { set(.bool(value), key) }
     mutating func encode(_ value: String, forKey key: Key) throws { set(.string(value), key) }
     mutating func encode(_ value: Double, forKey key: Key) throws {

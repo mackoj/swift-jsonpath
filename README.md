@@ -169,6 +169,9 @@ To decode a whole document, `decode(_:parsing:)` reads JSON text, a `Span<UInt8>
 `JSONValue(parsing:)` and `decode(_:from:)` would, and a parse error comes as the `underlyingError` of a
 `DecodingError.dataCorrupted`. On the 1.4 MB store of `Benchmarks/` it takes 33 ms where the two steps take 43 ms.
 
+`JSONValueEncoder` leaves a `nil` optional property out, as synthesized `Encodable` conformances ask; set its
+`nilEncoding` to `.null` to write the member as `null` instead, as swift-serialization's macros do.
+
 ### Validation and errors
 
 ```swift

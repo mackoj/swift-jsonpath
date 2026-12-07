@@ -166,6 +166,33 @@ struct JSONValueCodingTests {
         #expect(try JSONValue(parsing: compact) == JSONValue(parsing: pretty))
     }
 
+    @Test func nilPropertiesAreLeftOutUnlessAskedFor() throws {
+        // Given optional properties of every kind, nil, in an encoder that writes them and one that does not
+        struct Optionals: Encodable {
+            var text: String? = nil
+            var count: Int? = nil
+            var ratio: Double? = nil
+            var flag: Bool? = nil
+            var small: UInt8? = nil
+            var nested: [String]? = nil
+            var present: Int? = 1
+        }
+        var writesNull = JSONValueEncoder()
+        writesNull.nilEncoding = .null
+
+        // When they are encoded
+        let omitted = try JSONValueEncoder().encode(Optionals())
+        let written = try writesNull.encode(Optionals())
+
+        // Then the default leaves them out, as synthesized Codable asks, and `.null` writes them in order
+        #expect(omitted == ["present": 1])
+        #expect(
+            written == [
+                "text": nil, "count": nil, "ratio": nil, "flag": nil, "small": nil, "nested": nil, "present": 1,
+            ])
+        #expect(written.objectValue?.keys == ["text", "count", "ratio", "flag", "small", "nested", "present"])
+    }
+
     @Test func prettyPrinting() throws {
         let value: JSONValue = ["b": [1, ["c": true]], "a": [:], "e": []]
         #expect(
