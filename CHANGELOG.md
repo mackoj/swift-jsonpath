@@ -12,6 +12,11 @@
 
 ### Added
 
+- `JSONPathSerialization` (experimental, behind the `Serialization` trait, off by default): `CommonJSONValueDecoder`
+  and `CommonJSONValueEncoder` convert between swift-serialization's `CommonDecodable`/`CommonEncodable` types and
+  `JSONValue`, and `JSONValue` itself conforms, so `NewJSONDecoder` and `NewJSONEncoder` read and write it.
+  `SWIFT_SERIALIZATION=1` turns the trait on and raises the floor to Swift 6.4 and OS 27, which swift-serialization
+  needs. Without the trait, nothing changes: no dependency is fetched or built.
 - `JSONValue(parsing: Span<UInt8>)` parses borrowed UTF-8 bytes in place, every read bounds-checked (SE-0447). It is
   the primary entry point for bytes; `JSONValue(parsing: some Collection<UInt8>)` stays and now reads contiguous
   collections in place instead of copying them into an `Array` first.

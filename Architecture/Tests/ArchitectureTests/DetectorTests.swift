@@ -7,6 +7,14 @@ import Testing
         Scope(files: [SourceFile(path: path, source: source)])
     }
 
+    @Test func onlyTheSerializationBridgeImportsSwiftSerialization() {
+        let bridge = "Sources/JSONPathSerialization/File.swift"
+        let allowed = "public import JSONPath\npublic import NewCodable"
+        #expect(Detect.imports(in: scope(allowed, at: bridge)).isEmpty)
+        #expect(Detect.imports(in: scope("import Foundation", at: bridge)).map(\.location.line) == [1])
+        #expect(Detect.imports(in: scope(allowed)).map(\.location.line) == [1, 2])
+    }
+
     @Test func importsAreFound() {
         let found = Detect.imports(
             in: scope(

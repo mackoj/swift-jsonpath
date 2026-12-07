@@ -168,4 +168,8 @@ let benchmarks: @Sendable () -> Void = {
     Benchmark("Encode books, large") { _ in
         blackHole(try JSONValueEncoder().encode(decoded))
     }
+
+    #if SERIALIZATION
+    serializationBenchmarks(books: books)
+    #endif
 }

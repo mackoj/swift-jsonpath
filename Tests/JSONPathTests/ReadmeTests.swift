@@ -2,6 +2,11 @@ import Foundation
 import JSONPath
 import Testing
 
+#if Serialization
+import JSONPathSerialization
+import NewCodable
+#endif
+
 /// Keeps the README snippets compiling and truthful.
 @Suite("README examples")
 struct ReadmeTests {
@@ -121,6 +126,18 @@ struct ReadmeTests {
         #expect(copy["store"]?["bicycle"] == nil)
     }
 
+    #if Serialization
+    @Test func serialization() throws {
+        let prices = try CommonJSONValueDecoder().decode(
+            ReadmePrice.self, from: JSONPath("$.store.book[*]").values(in: Self.document))
+        #expect(prices.first == ReadmePrice(title: "Sayings of the Century", price: 8.95))
+        let value = try CommonJSONValueEncoder().encode(prices[0])
+        #expect(value.objectValue?.keys == ["title", "price"])
+        let parsed = try NewJSONDecoder().decode(JSONValue.self, from: Array(#"{"a": [1, 2.5]}"#.utf8).span.bytes)
+        #expect(parsed == ["a": [1, 2.5]])
+    }
+    #endif
+
     @Test func codable() throws {
         struct Book: Codable, Equatable {
             let title: String
@@ -153,3 +170,12 @@ struct ReadmeTests {
         #expect(tokens.prefix(4).map(\.kind) == [.root, .bracket, .punctuation, .current])
     }
 }
+
+#if Serialization
+/// `Price` from the README: macros cannot expand on a local type.
+@CommonCodable
+struct ReadmePrice: Equatable {
+    let title: String
+    let price: Double
+}
+#endif

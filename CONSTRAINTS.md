@@ -31,3 +31,4 @@ Linux is the platform most likely to break (no Objective-C Foundation, older too
 
 | ID | Rule | Path | Reason | Owner | Expires |
 |----|------|------|--------|-------|---------|
+| E1 | Dependency budget | `Sources/JSONPathSerialization/` | Experiment with swift-serialization, Codable's successor: the module imports its `NewCodable` (and `JSONPath`). It builds only with the `Serialization` trait, off by default, so without the trait SwiftPM neither fetches nor builds the dependency, and the `JSONPath` module still imports nothing. `sources-import-nothing` checks the narrower rule. | mackoj | 2027-06-30 |
