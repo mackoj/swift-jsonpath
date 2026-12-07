@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0 (2026-12-08)
+
+The first stable release: 1.x keeps this API. It is 1.0.0-rc.2 with the README and site installing 1.0.0; the rc
+sections below list everything that changed since 0.1.0.
+
 ## 1.0.0-rc.2 (2026-12-08)
 
 - `OrderedDictionary.mapValues(_:)` and `filter(_:)` are back: rc.1 removed them as duplicates of `Collection`'s, but
