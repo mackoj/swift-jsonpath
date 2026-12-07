@@ -61,6 +61,86 @@ struct JSONValueCodingTests {
         #expect(try JSONValue(encoding: Optional<Int>.none) == .null)
     }
 
+    /// The path of every container and value, as `init(from:)` and `encode(to:)` see it and as errors report it.
+    struct PathRecorder: Codable {
+        let paths: [String]
+
+        init(paths: [String]) { self.paths = paths }
+
+        init(from decoder: any Decoder) throws {
+            var paths = [Self.describe(decoder.codingPath)]
+            var array = try decoder.unkeyedContainer()
+            paths.append(Self.describe(array.codingPath))
+            let object = try array.nestedContainer(keyedBy: JSONCodingKeyForTests.self)
+            paths.append(Self.describe(object.codingPath))
+            let leaf = try object.superDecoder(forKey: JSONCodingKeyForTests(stringValue: "leaf"))
+            paths.append(Self.describe(leaf.codingPath))
+            self.paths = paths
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var array = encoder.unkeyedContainer()
+            var object = array.nestedContainer(keyedBy: JSONCodingKeyForTests.self)
+            let leaf = object.superEncoder(forKey: JSONCodingKeyForTests(stringValue: "leaf"))
+            var single = leaf.singleValueContainer()
+            try single.encode(Self.describe(leaf.codingPath))
+        }
+
+        static func describe(_ path: [any CodingKey]) -> String {
+            path.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: "/")
+        }
+    }
+
+    struct JSONCodingKeyForTests: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) {
+            self.stringValue = String(intValue)
+            self.intValue = intValue
+        }
+    }
+
+    @Test func decodersAndContainersReportTheirCodingPath() throws {
+        // Given a recorder nested under a key and an index
+        struct Outer: Decodable { let items: [PathRecorder] }
+        let value: JSONValue = ["items": [[["leaf": 1]], [["leaf": 2]]]]
+
+        // When it is decoded
+        let outer = try value.decode(as: Outer.self)
+
+        // Then each level sees the path down to it
+        #expect(outer.items[1].paths == ["items/1", "items/1", "items/1/0", "items/1/0/leaf"])
+    }
+
+    @Test func encodersReportTheirCodingPath() throws {
+        struct Outer: Encodable { let items: [PathRecorder] }
+        let value = try JSONValue(encoding: Outer(items: [PathRecorder(paths: []), PathRecorder(paths: [])]))
+        #expect(value["items"]?[1]?[0]?["leaf"] == "items/1/0/leaf")
+    }
+
+    @Test func errorsReportTheCodingPath() throws {
+        // Given a value whose fault sits deep inside arrays and objects
+        struct Review: Codable { let stars: Int }
+        struct Book: Codable { let reviews: [Review] }
+        let value: JSONValue = [["reviews": [["stars": 5], ["stars": "many"]]]]
+        let infinite = [Book(reviews: []), Book(reviews: [Review(stars: 1)])]
+
+        // When it is decoded, or a non-finite number is encoded
+        let decoding = try #require(throws: DecodingError.self) { try value.decode(as: [Book].self) }
+        struct Price: Encodable { let amounts: [Double] }
+        let encoding = try #require(throws: EncodingError.self) {
+            try JSONValue(encoding: ["shop": Price(amounts: [1, .infinity])])
+        }
+
+        // Then the errors carry the path to the fault
+        guard case .typeMismatch(_, let context) = decoding else { Issue.record("\(decoding)"); return }
+        #expect(PathRecorder.describe(context.codingPath) == "0/reviews/1/stars")
+        guard case .invalidValue(_, let encodingContext) = encoding else { Issue.record("\(encoding)"); return }
+        #expect(PathRecorder.describe(encodingContext.codingPath) == "shop/amounts/1")
+        #expect(try JSONValue(encoding: infinite)[1]?["reviews"]?[0]?["stars"] == 1)
+    }
+
     @Test func prettyPrinting() throws {
         let value: JSONValue = ["b": [1, ["c": true]], "a": [:], "e": []]
         #expect(

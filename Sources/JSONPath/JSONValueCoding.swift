@@ -27,7 +27,7 @@ public struct JSONValueDecoder: Sendable {
     }
 
     @usableFromInline func decoder(for value: JSONValue) -> any Decoder {
-        ValueDecoder(value: value, codingPath: [], userInfo: userInfo)
+        ValueDecoder(value: value, path: LazyCodingPath(parent: [], last: .none), userInfo: userInfo)
     }
 }
 
@@ -60,22 +60,48 @@ extension JSONValue {
     }
 }
 
+// MARK: - Coding paths
+
+/// The coding path of one decoder or encoder: its container's path, which the container builds once and its children
+/// share, and its own key or index. The whole path is built only when something reads it, usually an error, so a
+/// field decoded or encoded without error allocates nothing for its path.
+private struct LazyCodingPath {
+    enum Last {
+        case none
+        case key(any CodingKey)
+        case index(Int)
+    }
+
+    let parent: [any CodingKey]
+    let last: Last
+
+    var resolved: [any CodingKey] {
+        switch last {
+        case .none: parent
+        case .key(let key): parent + [key]
+        case .index(let index): parent + [JSONCodingKey(intValue: index)]
+        }
+    }
+}
+
 // MARK: - Decoding
 
 private struct ValueDecoder: Decoder {
     let value: JSONValue
-    let codingPath: [any CodingKey]
+    let path: LazyCodingPath
     let userInfo: [CodingUserInfoKey: Any]
 
-    init(value: JSONValue, codingPath: [any CodingKey], userInfo: [CodingUserInfoKey: any Sendable]) {
+    var codingPath: [any CodingKey] { path.resolved }
+
+    init(value: JSONValue, path: LazyCodingPath, userInfo: [CodingUserInfoKey: any Sendable]) {
         self.value = value
-        self.codingPath = codingPath
+        self.path = path
         self.userInfo = userInfo
     }
 
-    init(value: JSONValue, codingPath: [any CodingKey], anyUserInfo: [CodingUserInfoKey: Any]) {
+    init(value: JSONValue, path: LazyCodingPath, anyUserInfo: [CodingUserInfoKey: Any]) {
         self.value = value
-        self.codingPath = codingPath
+        self.path = path
         self.userInfo = anyUserInfo
     }
 
@@ -92,20 +118,21 @@ private struct ValueDecoder: Decoder {
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
         guard case .object(let object) = value else { throw mismatch("an object") }
-        return KeyedDecodingContainer(KeyedContainer<Key>(object: object, decoder: self))
+        return KeyedDecodingContainer(KeyedContainer<Key>(object: object, decoder: self, codingPath: codingPath))
     }
 
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
         guard case .array(let array) = value else { throw mismatch("an array") }
-        return UnkeyedContainer(array: array, decoder: self)
+        return UnkeyedContainer(array: array, decoder: self, codingPath: codingPath)
     }
 
     func singleValueContainer() throws -> any SingleValueDecodingContainer {
         SingleValueContainer(decoder: self)
     }
 
-    func child(_ value: JSONValue, key: any CodingKey) -> ValueDecoder {
-        ValueDecoder(value: value, codingPath: codingPath + [key], anyUserInfo: userInfo)
+    /// The decoder of a member or element of this decoder's container, whose path is `containerPath`.
+    func child(_ value: JSONValue, in containerPath: [any CodingKey], at last: LazyCodingPath.Last) -> ValueDecoder {
+        ValueDecoder(value: value, path: LazyCodingPath(parent: containerPath, last: last), anyUserInfo: userInfo)
     }
 
     // Scalar conversions shared by the containers.
@@ -147,8 +174,8 @@ private struct ValueDecoder: Decoder {
 private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     let object: OrderedDictionary<String, JSONValue>
     let decoder: ValueDecoder
+    let codingPath: [any CodingKey]
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var allKeys: [Key] { object.keys.compactMap { Key(stringValue: $0) } }
 
     func contains(_ key: Key) -> Bool { object[key.stringValue] != nil }
@@ -159,7 +186,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
                 key,
                 .init(codingPath: codingPath, debugDescription: "No value associated with key '\(key.stringValue)'."))
         }
-        return decoder.child(value, key: key)
+        return decoder.child(value, in: codingPath, at: .key(key))
     }
 
     func decodeNil(forKey key: Key) throws -> Bool { try child(key).value.isNull }
@@ -181,7 +208,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T? {
         guard let value = object[key.stringValue], !value.isNull else { return nil }
-        return try decoder.child(value, key: key).decode(type)
+        return try decoder.child(value, in: codingPath, at: .key(key)).decode(type)
     }
 
     func nestedContainer<NestedKey: CodingKey>(
@@ -197,25 +224,26 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     }
 
     func superDecoder() throws -> any Decoder {
-        decoder.child(object["super"] ?? .null, key: JSONCodingKey("super"))
+        decoder.child(object["super"] ?? .null, in: codingPath, at: .key(JSONCodingKey("super")))
     }
 
     func superDecoder(forKey key: Key) throws -> any Decoder {
-        decoder.child(object[key.stringValue] ?? .null, key: key)
+        decoder.child(object[key.stringValue] ?? .null, in: codingPath, at: .key(key))
     }
 }
 
 private struct UnkeyedContainer: UnkeyedDecodingContainer {
     let array: [JSONValue]
     let decoder: ValueDecoder
+    let codingPath: [any CodingKey]
     var currentIndex = 0
 
-    init(array: [JSONValue], decoder: ValueDecoder) {
+    init(array: [JSONValue], decoder: ValueDecoder, codingPath: [any CodingKey]) {
         self.array = array
         self.decoder = decoder
+        self.codingPath = codingPath
     }
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var count: Int? { array.count }
     var isAtEnd: Bool { currentIndex >= array.count }
 
@@ -225,7 +253,7 @@ private struct UnkeyedContainer: UnkeyedDecodingContainer {
                 Any.self, .init(codingPath: codingPath, debugDescription: "Unkeyed container is at end."))
         }
         defer { currentIndex += 1 }
-        return decoder.child(array[currentIndex], key: JSONCodingKey(intValue: currentIndex))
+        return decoder.child(array[currentIndex], in: codingPath, at: .index(currentIndex))
     }
 
     mutating func decodeNil() throws -> Bool {

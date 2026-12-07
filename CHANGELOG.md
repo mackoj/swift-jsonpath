@@ -18,6 +18,9 @@ Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
   `JSONValue` objects are read and built, is specialized instead of running generic code that boxes keys and values.
   Reading three members of each book from another module: 4.2 ms / 90k allocations → 0.13 ms / 0. Building the book
   objects: 23.2 ms / 320k → 3.2 ms / 40k. Decoding the books: 39.7 ms → 36.1 ms.
+- `JSONValueDecoder` and `JSONValueEncoder` build a coding path only when something reads it, usually an error: a
+  container builds its own once and its members share it. Decoding the books: 36.1 ms / 235k allocations → 30.0 ms /
+  155k.
 
 ### Added
 
