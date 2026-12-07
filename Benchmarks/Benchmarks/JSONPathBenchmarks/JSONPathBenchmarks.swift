@@ -158,6 +158,32 @@ let benchmarks: @Sendable () -> Void = {
         blackHole(document)
     }
 
+    // MARK: OrderedDictionary from another module
+
+    // What a consumer does with objects: its calls to the generic `OrderedDictionary` run in this module, where they
+    // are specialized only if `OrderedDictionary` is `@inlinable`.
+    let bookObjects = try! JSONPath("$.store.book[*]").values(in: Fixtures.large).compactMap(\.objectValue)
+    Benchmark("Read object members from another module, large") { _ in
+        var total = 0.0
+        for book in bookObjects {
+            total += book["price"]?.doubleValue ?? 0
+            if book.contains(key: "isbn") { total += 1 }
+            for (key, value) in book where key == "available" { total += value.boolValue == true ? 1 : 0 }
+        }
+        blackHole(total)
+    }
+    Benchmark("Build objects from another module, large") { _ in
+        var objects: [OrderedDictionary<String, JSONValue>] = []
+        objects.reserveCapacity(bookObjects.count)
+        for book in bookObjects {
+            var object = OrderedDictionary<String, JSONValue>()
+            for (key, value) in book { object[key] = value }
+            object["seen"] = true
+            objects.append(object)
+        }
+        blackHole(objects)
+    }
+
     // MARK: Codable
 
     let books = try! JSONPath("$.store.book[*]").values(in: Fixtures.large)

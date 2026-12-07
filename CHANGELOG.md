@@ -10,6 +10,15 @@
   features. Platform minimums are unchanged: macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1.
 - CI builds Linux on Swift 6.2 and 6.4, and macOS on Xcode 26 or later.
 
+### Performance
+
+Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
+
+- `OrderedDictionary` and the `JSONValueDecoder.decode` entry points are `@inlinable`, so code in another module, where
+  `JSONValue` objects are read and built, is specialized instead of running generic code that boxes keys and values.
+  Reading three members of each book from another module: 4.2 ms / 90k allocations → 0.13 ms / 0. Building the book
+  objects: 23.2 ms / 320k → 3.2 ms / 40k. Decoding the books: 39.7 ms → 36.1 ms.
+
 ### Added
 
 - `JSONValue(parsing: Span<UInt8>)` parses borrowed UTF-8 bytes in place, every read bounds-checked (SE-0447). It is

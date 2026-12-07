@@ -16,13 +16,18 @@ public struct JSONValueDecoder: Sendable {
         self.userInfo = userInfo
     }
 
-    public func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
-        try ValueDecoder(value: value, codingPath: [], userInfo: userInfo).decode(type)
+    @inlinable public func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
+        if type == JSONValue.self { return value as! T }
+        return try T(from: decoder(for: value))
     }
 
     /// Decodes each value of an array (e.g. the result of a JSONPath query).
-    public func decode<T: Decodable>(_ type: T.Type, from values: [JSONValue]) throws -> [T] {
+    @inlinable public func decode<T: Decodable>(_ type: T.Type, from values: [JSONValue]) throws -> [T] {
         try values.map { try decode(type, from: $0) }
+    }
+
+    @usableFromInline func decoder(for value: JSONValue) -> any Decoder {
+        ValueDecoder(value: value, codingPath: [], userInfo: userInfo)
     }
 }
 
