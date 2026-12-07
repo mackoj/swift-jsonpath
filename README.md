@@ -60,7 +60,7 @@ let cheap = try JSONPath("$.store.book[?@.price < 10].title")
 try cheap.values(in: document)         // ["Sayings of the Century", "Moby Dick"]
 try cheap.paths(in: document)          // [$['store']['book'][0]['title'], $['store']['book'][1]['title']]
 try cheap.nodes(in: document)          // locations + values
-try document.query("$..price")         // [8.95, 8.99, 22.99, 19.95]
+try JSONPath("$..price").values(in: document)   // [8.95, 8.99, 22.99, 19.95]
 
 try JSONPath("$.store.book[?match(@.author, '.*Tolkien')].title").values(in: document)
 try JSONPath("$.store.book[?count(@.isbn) > 0].title").values(in: document)
@@ -160,7 +160,7 @@ try copy.set(1, at: NormalizedPath(["store", "book", 0, "price"]))
 ```swift
 struct Book: Codable { let title: String; let price: Double }
 let books = try JSONValueDecoder().decode(Book.self, from: JSONPath("$.store.book[*]").values(in: document))
-let value = try JSONValue(encoding: books)        // keeps key order
+let value = try JSONValueEncoder().encode(books)  // keeps key order
 print(value.jsonString(prettyPrinted: true))
 let dune = try JSONValueDecoder().decode(Book.self, parsing: #"{"title": "Dune", "price": 9.99}"#)
 ```
@@ -176,8 +176,6 @@ To decode a whole document, `decode(_:parsing:)` reads JSON text, a `Span<UInt8>
 ### Validation and errors
 
 ```swift
-JSONPath.validate("$.store[?@.price <]")       // a description of the error, or nil when valid
-
 do {
     _ = try JSONPath("$.a[", dialect: .rfc9535)
 } catch {                                       // `error` is a JSONPath.ParseError: typed throws

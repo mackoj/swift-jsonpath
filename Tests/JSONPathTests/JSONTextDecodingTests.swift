@@ -55,7 +55,8 @@ struct JSONTextDecodingTests {
         let parsed = try JSONValue(parsing: bytes)
         #expect(try JSONValueDecoder().decode(JSONValue.self, parsing: bytes) == parsed)
         #expect(
-            try JSONValueDecoder().decode([String: JSONValue].self, parsing: bytes) == parsed.objectValue?.dictionary)
+            try JSONValueDecoder().decode([String: JSONValue].self, parsing: bytes)
+                == parsed.objectValue.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.key, $0.value) }) })
     }
 
     @Test func repeatedNamesKeepTheLastValueAndTheFirstPlace() throws {

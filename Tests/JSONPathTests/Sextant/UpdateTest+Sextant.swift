@@ -36,7 +36,7 @@ struct UpdateTestPorted: SextantTestCase {
 
     @Test func test_foreach_index_in_array() throws {
         var total = 0
-        try document("[0,1,2,3,4,5,6,7,8,9]").forEach(jayway("$[*]")) { total += $0.intValue ?? 0 }
+        for value in try jayway("$[*]").values(in: document("[0,1,2,3,4,5,6,7,8,9]")) { total += value.intValue ?? 0 }
         #expect(total == 45)
 
         var names = try document(#"["John","Jackie","Jason"]"#)

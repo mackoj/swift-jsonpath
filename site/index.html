@@ -385,7 +385,7 @@ try copy.set([&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99], at:
       <div class="feature">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></div>
         <h3>Built for editors</h3>
-        <p>Token ranges for syntax colouring in both dialects, even on an expression that is still being typed. Typed errors with the position of the problem, and <code>JSONPath.validate</code> for a quick yes or no.</p>
+        <p>Token ranges for syntax colouring in both dialects, even on an expression that is still being typed. Typed errors with the message and position of the problem.</p>
       </div>
       <div class="feature">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg></div>
@@ -451,7 +451,7 @@ let cheap = try JSONPath(&quot;$.store.book[?@.price &lt; 10].title&quot;)
 try cheap.values(in: document)         // [&quot;Sayings of the Century&quot;, &quot;Moby Dick&quot;]
 try cheap.paths(in: document)          // [$['store']['book'][0]['title'], $['store']['book'][1]['title']]
 try cheap.nodes(in: document)          // locations + values
-try document.query(&quot;$..price&quot;)         // [8.95, 8.99, 22.99, 19.95]
+try JSONPath(&quot;$..price&quot;).values(in: document)   // [8.95, 8.99, 22.99, 19.95]
 
 try JSONPath(&quot;$.store.book[?match(@.author, '.*Tolkien')].title&quot;).values(in: document)
 try JSONPath(&quot;$.store.book[?count(@.isbn) &gt; 0].title&quot;).values(in: document)</code></pre></div>
@@ -501,16 +501,14 @@ try copy.set(1, at: NormalizedPath([&quot;store&quot;, &quot;book&quot;, 0, &quo
         <p>Decode query results, or whole documents straight from their text, into your types, and encode them back without losing key order.</p>
         <div class="code"><pre><code class="swift" data-readme>struct Book: Codable { let title: String; let price: Double }
 let books = try JSONValueDecoder().decode(Book.self, from: JSONPath(&quot;$.store.book[*]&quot;).values(in: document))
-let value = try JSONValue(encoding: books)        // keeps key order
+let value = try JSONValueEncoder().encode(books)  // keeps key order
 print(value.jsonString(prettyPrinted: true))
 let dune = try JSONValueDecoder().decode(Book.self, parsing: #&quot;{&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99}&quot;#)</code></pre></div>
       </div>
 
       <div class="panel" role="tabpanel" id="panel-editors" aria-labelledby="tab-editors" hidden>
         <p>Validate as the user types, show where the error is, and colour the expression with token ranges that never reject incomplete text.</p>
-        <div class="code"><pre><code class="swift" data-readme>JSONPath.validate(&quot;$.store[?@.price &lt;]&quot;)       // a description of the error, or nil when valid
-
-do {
+        <div class="code"><pre><code class="swift" data-readme>do {
     _ = try JSONPath(&quot;$.a[&quot;, dialect: .rfc9535)
 } catch {                                       // `error` is a JSONPath.ParseError: typed throws
     print(error.message, error.position)

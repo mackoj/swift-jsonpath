@@ -184,7 +184,7 @@ let benchmarks: @Sendable () -> Void = {
         var total = 0.0
         for book in bookObjects {
             total += book["price"]?.doubleValue ?? 0
-            if book.contains(key: "isbn") { total += 1 }
+            if book["isbn"] != nil { total += 1 }
             for (key, value) in book where key == "available" { total += value.boolValue == true ? 1 : 0 }
         }
         blackHole(total)
