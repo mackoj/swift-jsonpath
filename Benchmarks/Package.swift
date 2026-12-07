@@ -4,22 +4,37 @@ import PackageDescription
 // swift-jsonpath's benchmarks, on ordo-one/package-benchmark (https://www.swift.org/blog/benchmarks/). A separate
 // package so the benchmark dependency and Foundation stay out of the library's dependency budget. Run from the
 // repository root: `swift package --package-path Benchmarks benchmark`.
+//
+// `SWIFT_SERIALIZATION=1` adds the swift-serialization benchmarks, with swift-jsonpath's `Serialization` trait on:
+// `SWIFT_SERIALIZATION=1 swift package --package-path Benchmarks benchmark`.
+let serialization = Context.environment["SWIFT_SERIALIZATION"] == "1"
+
 let package = Package(
     name: "Benchmarks",
-    platforms: [.macOS(.v15)],
+    platforms: [serialization ? .macOS("27") : .macOS(.v15)],
     dependencies: [
-        .package(name: "swift-jsonpath", path: ".."),
+        .package(name: "swift-jsonpath", path: "..", traits: serialization ? ["Serialization"] : [.defaults]),
         .package(url: "https://github.com/ordo-one/package-benchmark.git", from: "1.38.0"),
-    ],
+    ]
+        + (serialization
+            ? [.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.0.1"))]
+            : []),
     targets: [
         .executableTarget(
             name: "JSONPathBenchmarks",
             dependencies: [
                 .product(name: "Benchmark", package: "package-benchmark"),
                 .product(name: "JSONPath", package: "swift-jsonpath"),
-            ],
+            ]
+                + (serialization
+                    ? [
+                        .product(name: "JSONPathSerialization", package: "swift-jsonpath"),
+                        .product(name: "NewCodable", package: "swift-serialization"),
+                    ]
+                    : []),
             path: "Benchmarks/JSONPathBenchmarks",
-            swiftSettings: strictSettings,
+            // `SERIALIZATION`, not `canImport`: a module left in `.build` by an earlier run would satisfy it.
+            swiftSettings: strictSettings + (serialization ? [.define("SERIALIZATION")] : []),
             plugins: [
                 .plugin(name: "BenchmarkPlugin", package: "package-benchmark")
             ]

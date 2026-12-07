@@ -154,6 +154,17 @@ extension JSONValue: Codable {
 
 // MARK: - Serialization
 
+extension JSONValue {
+    /// An object from its keys and values in order, a repeated key keeping its first place and its last value. For the
+    /// `JSONPathSerialization` module: built here, `OrderedDictionary`'s code is specialized, which a generic call
+    /// from another module is not.
+    package static func object(keys: [String], values: [JSONValue]) -> JSONValue {
+        var members = OrderedDictionary<String, JSONValue>()
+        for (key, value) in zip(keys, values) { members[key] = value }
+        return .object(members)
+    }
+}
+
 extension JSONValue: CustomStringConvertible {
     /// A compact JSON (RFC 8259) serialization of the value. Object members keep their order.
     public var description: String { jsonString }

@@ -160,6 +160,46 @@ let value = try JSONValue(encoding: books)        // keeps key order
 print(value.jsonString(prettyPrinted: true))
 ```
 
+### swift-serialization (experimental)
+
+[swift-serialization](https://github.com/swiftlang/swift-serialization) is the successor to Codable: conformances
+come from macros, errors are typed, and coders are generic rather than existential. The `JSONPathSerialization` module
+bridges it and `JSONValue`. It is an experiment behind the `Serialization` trait, off by default: without the trait,
+swift-jsonpath still has no dependencies.
+
+swift-serialization needs Swift 6.4 and OS 27 on Apple platforms, and a manifest cannot see which traits are on, so
+`SWIFT_SERIALIZATION=1` declares the dependency, raises the floor to OS 27 and turns the trait on:
+`SWIFT_SERIALIZATION=1 swift test`. From another package, build with `SWIFT_SERIALIZATION=1` too, enable the trait and
+add both libraries:
+
+```swift
+.package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "0.1.0", traits: ["Serialization"]),
+.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.0.1")),
+// in the target:
+.product(name: "JSONPathSerialization", package: "swift-jsonpath"),
+.product(name: "NewCodable", package: "swift-serialization"),
+```
+
+```swift
+import JSONPathSerialization
+import NewCodable
+
+@CommonCodable
+struct Price { let title: String; let price: Double }
+let prices = try CommonJSONValueDecoder().decode(Price.self, from: JSONPath("$.store.book[*]").values(in: document))
+let value = try CommonJSONValueEncoder().encode(prices[0])     // keeps member order
+
+// JSONValue is CommonCodable: swift-serialization's JSON coders read and write it.
+let parsed = try NewJSONDecoder().decode(JSONValue.self, from: Array(#"{"a": [1, 2.5]}"#.utf8).span.bytes)
+```
+
+`CommonJSONValueDecoder` and `CommonJSONValueEncoder` read and write what `JSONValueDecoder` and `JSONValueEncoder`
+do, with `CodingError`s that carry the coding path; one difference comes from the macros, which write a `nil`
+property as `null` where synthesized Codable leaves the key out. On the 1.4 MB store of `Benchmarks/`,
+`CommonJSONValueDecoder` decodes the books 39% faster than `JSONValueDecoder`, and `NewJSONDecoder` decodes the whole
+store from text to typed values 5× faster than parsing a `JSONValue` and decoding it; `SWIFT_SERIALIZATION=1 swift
+package --package-path Benchmarks benchmark` runs the comparison.
+
 ### Validation and errors
 
 ```swift
