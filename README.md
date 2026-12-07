@@ -66,18 +66,21 @@ try JSONPath("$.store.book[?match(@.author, '.*Tolkien')].title").values(in: doc
 try JSONPath("$.store.book[?count(@.isbn) > 0].title").values(in: document)
 ```
 
-### Parsing bytes
+### Parsing and printing bytes
 
 `JSONValue(parsing:)` reads a `String`, a `Span<UInt8>` or any collection of UTF-8 bytes. Reach for
 the `Span` form with bytes you already hold: it parses them in place, every read bounds-checked,
 without copying them. Parse errors are typed: a `catch` gets a `JSONValue.ParseError` with the byte
-offset, and `JSONPath(_:)` and `JSONPointer(_:)` likewise throw their own `ParseError`.
+offset, and `JSONPath(_:)` and `JSONPointer(_:)` likewise throw their own `ParseError`. The other way,
+`jsonBytes(prettyPrinted:sortedKeys:)` prints the UTF-8 bytes of the text `jsonString` would hold, for a file or a
+socket.
 
 ```swift
 let bytes = Array(#"{"id": 7, "tags": ["a", "b"]}"#.utf8)
 do {
     let value = try JSONValue(parsing: bytes.span)   // `Array.span`: macOS 26, iOS 26 and later
     value["id"]                                       // 7
+    value.jsonBytes()                                 // Array(#"{"id":7,"tags":["a","b"]}"#.utf8)
 } catch {
     print(error.offset, error.message)                // `error` is a JSONValue.ParseError
 }
@@ -159,7 +162,16 @@ struct Book: Codable { let title: String; let price: Double }
 let books = try JSONValueDecoder().decode(Book.self, from: JSONPath("$.store.book[*]").values(in: document))
 let value = try JSONValue(encoding: books)        // keeps key order
 print(value.jsonString(prettyPrinted: true))
+let dune = try JSONValueDecoder().decode(Book.self, parsing: #"{"title": "Dune", "price": 9.99}"#)
 ```
+
+To decode a whole document, `decode(_:parsing:)` reads JSON text, a `Span<UInt8>` or bytes without building a
+`JSONValue` first: strings and numbers are read from the bytes only when a property asks for them. It decodes what
+`JSONValue(parsing:)` and `decode(_:from:)` would, and a parse error comes as the `underlyingError` of a
+`DecodingError.dataCorrupted`. On the 1.4 MB store of `Benchmarks/` it takes 33 ms where the two steps take 43 ms.
+
+`JSONValueEncoder` leaves a `nil` optional property out, as synthesized `Encodable` conformances ask; set its
+`nilEncoding` to `.null` to write the member as `null` instead, as swift-serialization's macros do.
 
 ### Validation and errors
 

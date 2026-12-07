@@ -159,70 +159,164 @@ extension JSONValue: CustomStringConvertible {
     public var description: String { jsonString }
 
     /// A compact JSON (RFC 8259) serialization of the value. Object members keep their order.
-    public var jsonString: String {
-        var output = ""
-        write(to: &output)
-        return output
+    public var jsonString: String { jsonString(prettyPrinted: false) }
+
+    /// Serializes the value as JSON text.
+    /// - Parameters:
+    ///   - prettyPrinted: indent nested values with two spaces.
+    ///   - sortedKeys: sort object members by name instead of keeping their order.
+    public func jsonString(prettyPrinted: Bool, sortedKeys: Bool = false) -> String {
+        String(decoding: jsonBytes(prettyPrinted: prettyPrinted, sortedKeys: sortedKeys), as: UTF8.self)
     }
 
-    func write(to output: inout String) {
-        switch self {
-        case .null: output += "null"
-        case .bool(let v): output += v ? "true" : "false"
-        case .integer(let v): output += String(v)
-        case .number(let v):
-            if v.isFinite, v.rounded() == v, abs(v) < 1e15 {
-                output += String(Int(v))
-            } else if v.isFinite {
-                output += String(v)
+    /// Serializes the value as UTF-8 encoded JSON text, ready to write to a file or a socket without going through a
+    /// `String`. The same text as ``jsonString(prettyPrinted:sortedKeys:)``.
+    /// - Parameters:
+    ///   - prettyPrinted: indent nested values with two spaces.
+    ///   - sortedKeys: sort object members by name instead of keeping their order.
+    public func jsonBytes(prettyPrinted: Bool = false, sortedKeys: Bool = false) -> [UInt8] {
+        var writer = JSONTextWriter(prettyPrinted: prettyPrinted, sortedKeys: sortedKeys)
+        writer.write(self)
+        return writer.bytes
+    }
+}
+
+/// Writes JSON text as UTF-8 bytes into one buffer, turned into a `String` at most once, rather than appending to a
+/// `String` piece by piece. A string's bytes that need no escaping are copied a run at a time, and integers are
+/// written digit by digit.
+struct JSONTextWriter {
+    private(set) var bytes: [UInt8] = []
+    let prettyPrinted: Bool
+    let sortedKeys: Bool
+    private var level = 0
+
+    init(prettyPrinted: Bool, sortedKeys: Bool) {
+        self.prettyPrinted = prettyPrinted
+        self.sortedKeys = sortedKeys
+    }
+
+    mutating func write(_ value: JSONValue) {
+        switch value {
+        case .null: bytes.append(contentsOf: "null".utf8)
+        case .bool(let bool): bytes.append(contentsOf: (bool ? "true" : "false").utf8)
+        case .integer(let integer): write(integer)
+        case .number(let number):
+            if number.isFinite, number.rounded() == number, abs(number) < 1e15 {
+                write(Int(number))
+            } else if number.isFinite {
+                bytes.append(contentsOf: String(number).utf8)
             } else {
-                output += "null"
+                bytes.append(contentsOf: "null".utf8)
             }
-        case .string(let v): Self.writeString(v, to: &output)
+        case .string(let string): write(string)
         case .array(let values):
-            output += "["
+            bytes.append(UInt8(ascii: "["))
+            guard !values.isEmpty else { return bytes.append(UInt8(ascii: "]")) }
+            level += 1
             for (index, value) in values.enumerated() {
-                if index > 0 { output += "," }
-                value.write(to: &output)
+                if index > 0 { bytes.append(UInt8(ascii: ",")) }
+                newline()
+                write(value)
             }
-            output += "]"
+            level -= 1
+            newline()
+            bytes.append(UInt8(ascii: "]"))
         case .object(let object):
-            output += "{"
-            for (index, element) in object.enumerated() {
-                if index > 0 { output += "," }
-                Self.writeString(element.key, to: &output)
-                output += ":"
-                element.value.write(to: &output)
+            bytes.append(UInt8(ascii: "{"))
+            guard !object.isEmpty else { return bytes.append(UInt8(ascii: "}")) }
+            level += 1
+            if sortedKeys {
+                for (index, key) in object.keys.sorted().enumerated() { write(member: key, object[key]!, at: index) }
+            } else {
+                for (index, member) in object.enumerated() { write(member: member.key, member.value, at: index) }
             }
-            output += "}"
+            level -= 1
+            newline()
+            bytes.append(UInt8(ascii: "}"))
         }
+    }
+
+    private mutating func write(member key: String, _ value: JSONValue, at index: Int) {
+        if index > 0 { bytes.append(UInt8(ascii: ",")) }
+        newline()
+        write(key)
+        bytes.append(UInt8(ascii: ":"))
+        if prettyPrinted { bytes.append(UInt8(ascii: " ")) }
+        write(value)
+    }
+
+    private mutating func newline() {
+        guard prettyPrinted else { return }
+        bytes.append(UInt8(ascii: "\n"))
+        bytes.append(contentsOf: repeatElement(UInt8(ascii: " "), count: 2 * level))
+    }
+
+    /// The decimal digits of `integer`, written from the last; its magnitude keeps `Int.min` exact.
+    private mutating func write(_ integer: Int) {
+        if integer < 0 { bytes.append(UInt8(ascii: "-")) }
+        var magnitude = integer.magnitude
+        var digits = 1
+        var rest = magnitude / 10
+        while rest > 0 {
+            digits += 1
+            rest /= 10
+        }
+        bytes.append(contentsOf: repeatElement(0, count: digits))
+        var index = bytes.count - 1
+        repeat {
+            bytes[index] = UInt8(ascii: "0") + UInt8(magnitude % 10)
+            magnitude /= 10
+            index -= 1
+        } while magnitude > 0
     }
 
     /// Only ASCII bytes are ever escaped, so the runs between them, multibyte UTF-8 included, are copied whole.
-    static func writeString(_ string: String, to output: inout String) {
-        output += "\""
-        let utf8 = string.utf8
-        var runStart = utf8.startIndex
-        for (index, byte) in zip(utf8.indices, utf8) {
-            let escape: String
+    private mutating func write(_ string: String) {
+        bytes.append(UInt8(ascii: "\""))
+        var string = string
+        // Safety: `withUTF8` keeps `buffer` valid for the closure, and the `Span` built from it cannot escape it.
+        string.withUTF8 { buffer in writeEscaped(unsafe buffer.span) }
+        bytes.append(UInt8(ascii: "\""))
+    }
+
+    private mutating func writeEscaped(_ utf8: Span<UInt8>) {
+        var runStart = 0
+        for index in 0..<utf8.count {
+            let byte = utf8[index]
+            guard byte < 0x20 || byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "\\") else { continue }
+            append(utf8, runStart..<index)
+            runStart = index + 1
+            bytes.append(UInt8(ascii: "\\"))
             switch byte {
-            case UInt8(ascii: "\""): escape = "\\\""
-            case UInt8(ascii: "\\"): escape = "\\\\"
-            case 0x0A: escape = "\\n"
-            case 0x0D: escape = "\\r"
-            case 0x09: escape = "\\t"
-            case 0x08: escape = "\\b"
-            case 0x0C: escape = "\\f"
-            case let byte where byte < 0x20:
-                let hex = String(byte, radix: 16)
-                escape = "\\u" + String(repeating: "0", count: 4 - hex.count) + hex
-            default: continue
+            case UInt8(ascii: "\""), UInt8(ascii: "\\"): bytes.append(byte)
+            case 0x0A: bytes.append(UInt8(ascii: "n"))
+            case 0x0D: bytes.append(UInt8(ascii: "r"))
+            case 0x09: bytes.append(UInt8(ascii: "t"))
+            case 0x08: bytes.append(UInt8(ascii: "b"))
+            case 0x0C: bytes.append(UInt8(ascii: "f"))
+            default:
+                bytes.append(contentsOf: "u00".utf8)
+                bytes.append(Self.hexDigit(byte >> 4))
+                bytes.append(Self.hexDigit(byte & 0x0F))
             }
-            output += string[runStart..<index]
-            output += escape
-            runStart = utf8.index(after: index)
         }
-        output += string[runStart...]
-        output += "\""
+        append(utf8, runStart..<utf8.count)
+    }
+
+    /// The lowercase hexadecimal digit of `nibble`, 0 to 15.
+    private static func hexDigit(_ nibble: UInt8) -> UInt8 {
+        nibble < 10 ? UInt8(ascii: "0") + nibble : UInt8(ascii: "a") + nibble - 10
+    }
+
+    /// Copies `range` of `utf8` at once.
+    private mutating func append(_ utf8: Span<UInt8>, _ range: Range<Int>) {
+        guard !range.isEmpty else { return }
+        // Safety: the buffer is valid for the closure and only copied from. Swift 6.4 no longer counts
+        // `withUnsafeBufferPointer` itself as unsafe, only the use of the buffer.
+        #if compiler(>=6.4)
+        utf8.extracting(range).withUnsafeBufferPointer { unsafe bytes.append(contentsOf: $0) }
+        #else
+        unsafe utf8.extracting(range).withUnsafeBufferPointer { unsafe bytes.append(contentsOf: $0) }
+        #endif
     }
 }

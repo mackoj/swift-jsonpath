@@ -64,6 +64,20 @@ struct Book: Codable {
     var reviews: [Review]
 }
 
+/// The whole generated store, as a Codable model.
+struct Store: Codable {
+    struct Bicycle: Codable {
+        var color: String
+        var price: Double
+    }
+    struct Contents: Codable {
+        var book: [Book]
+        var bicycle: Bicycle
+    }
+    var store: Contents
+    var expensive: Int
+}
+
 let benchmarks: @Sendable () -> Void = {
     // Safety: `defaultConfiguration` is package-benchmark's `nonisolated(unsafe)` global; it is set here, in the
     // registration closure the benchmark runner calls once before running anything, so no benchmark reads it
@@ -100,6 +114,9 @@ let benchmarks: @Sendable () -> Void = {
     }
     Benchmark("Print JSON, large") { _ in
         blackHole(Fixtures.large.jsonString)
+    }
+    Benchmark("Print JSON as bytes, large") { _ in
+        blackHole(Fixtures.large.jsonBytes())
     }
     Benchmark("Print JSON pretty and sorted, large") { _ in
         blackHole(Fixtures.large.jsonString(prettyPrinted: true, sortedKeys: true))
@@ -158,11 +175,43 @@ let benchmarks: @Sendable () -> Void = {
         blackHole(document)
     }
 
+    // MARK: OrderedDictionary from another module
+
+    // What a consumer does with objects: its calls to the generic `OrderedDictionary` run in this module, where they
+    // are specialized only if `OrderedDictionary` is `@inlinable`.
+    let bookObjects = try! JSONPath("$.store.book[*]").values(in: Fixtures.large).compactMap(\.objectValue)
+    Benchmark("Read object members from another module, large") { _ in
+        var total = 0.0
+        for book in bookObjects {
+            total += book["price"]?.doubleValue ?? 0
+            if book.contains(key: "isbn") { total += 1 }
+            for (key, value) in book where key == "available" { total += value.boolValue == true ? 1 : 0 }
+        }
+        blackHole(total)
+    }
+    Benchmark("Build objects from another module, large") { _ in
+        var objects: [OrderedDictionary<String, JSONValue>] = []
+        objects.reserveCapacity(bookObjects.count)
+        for book in bookObjects {
+            var object = OrderedDictionary<String, JSONValue>()
+            for (key, value) in book { object[key] = value }
+            object["seen"] = true
+            objects.append(object)
+        }
+        blackHole(objects)
+    }
+
     // MARK: Codable
 
     let books = try! JSONPath("$.store.book[*]").values(in: Fixtures.large)
     Benchmark("Decode books, large") { _ in
         blackHole(try JSONValueDecoder().decode(Book.self, from: books))
+    }
+    Benchmark("Decode store from text through a JSONValue, large") { _ in
+        blackHole(try JSONValueDecoder().decode(Store.self, from: JSONValue(parsing: Fixtures.largeText)))
+    }
+    Benchmark("Decode store from text, large") { _ in
+        blackHole(try JSONValueDecoder().decode(Store.self, parsing: Fixtures.largeText))
     }
     let decoded = try! JSONValueDecoder().decode(Book.self, from: books)
     Benchmark("Encode books, large") { _ in

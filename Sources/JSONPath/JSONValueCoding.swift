@@ -16,13 +16,18 @@ public struct JSONValueDecoder: Sendable {
         self.userInfo = userInfo
     }
 
-    public func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
-        try ValueDecoder(value: value, codingPath: [], userInfo: userInfo).decode(type)
+    @inlinable public func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
+        if type == JSONValue.self { return value as! T }
+        return try T(from: decoder(for: value))
     }
 
     /// Decodes each value of an array (e.g. the result of a JSONPath query).
-    public func decode<T: Decodable>(_ type: T.Type, from values: [JSONValue]) throws -> [T] {
+    @inlinable public func decode<T: Decodable>(_ type: T.Type, from values: [JSONValue]) throws -> [T] {
         try values.map { try decode(type, from: $0) }
+    }
+
+    @usableFromInline func decoder(for value: JSONValue) -> any Decoder {
+        ValueDecoder(value: value, path: LazyCodingPath(parent: [], last: .none), userInfo: userInfo)
     }
 }
 
@@ -30,16 +35,26 @@ public struct JSONValueDecoder: Sendable {
 ///
 /// `Sendable`, so one encoder can be shared across tasks. Not `Hashable`: `userInfo` holds `any Sendable` values.
 public struct JSONValueEncoder: Sendable {
+    /// How a `nil` optional property is written.
+    public enum NilEncoding: Hashable, Sendable {
+        /// Leave the member out, as synthesized `Encodable` conformances ask: the default.
+        case omit
+        /// Write the member with a `null` value, as swift-serialization's macros do.
+        case null
+    }
+
     public var userInfo: [CodingUserInfoKey: any Sendable]
+    /// How a `nil` optional property is written: left out (``NilEncoding/omit``, the default) or as `null`.
+    public var nilEncoding: NilEncoding = .omit
 
     public init(userInfo: [CodingUserInfoKey: any Sendable] = [:]) {
         self.userInfo = userInfo
     }
 
     public func encode<T: Encodable>(_ value: T) throws -> JSONValue {
-        let root = EncodedNode()
-        try ValueEncoder(node: root, codingPath: [], userInfo: userInfo).encode(value)
-        return root.value
+        let encoder = ValueEncoder(userInfo: userInfo, writesNil: nilEncoding == .null)
+        try encoder.encode(value)
+        return encoder.arena.value(at: EncodingArena.root)
     }
 }
 
@@ -55,22 +70,48 @@ extension JSONValue {
     }
 }
 
+// MARK: - Coding paths
+
+/// The coding path of one decoder or encoder: its container's path, which the container builds once and its children
+/// share, and its own key or index. The whole path is built only when something reads it, usually an error, so a
+/// field decoded or encoded without error allocates nothing for its path.
+struct LazyCodingPath {
+    enum Last {
+        case none
+        case key(any CodingKey)
+        case index(Int)
+    }
+
+    let parent: [any CodingKey]
+    let last: Last
+
+    var resolved: [any CodingKey] {
+        switch last {
+        case .none: parent
+        case .key(let key): parent + [key]
+        case .index(let index): parent + [JSONCodingKey(intValue: index)]
+        }
+    }
+}
+
 // MARK: - Decoding
 
-private struct ValueDecoder: Decoder {
+struct ValueDecoder: Decoder {
     let value: JSONValue
-    let codingPath: [any CodingKey]
+    let path: LazyCodingPath
     let userInfo: [CodingUserInfoKey: Any]
 
-    init(value: JSONValue, codingPath: [any CodingKey], userInfo: [CodingUserInfoKey: any Sendable]) {
+    var codingPath: [any CodingKey] { path.resolved }
+
+    init(value: JSONValue, path: LazyCodingPath, userInfo: [CodingUserInfoKey: any Sendable]) {
         self.value = value
-        self.codingPath = codingPath
+        self.path = path
         self.userInfo = userInfo
     }
 
-    init(value: JSONValue, codingPath: [any CodingKey], anyUserInfo: [CodingUserInfoKey: Any]) {
+    init(value: JSONValue, path: LazyCodingPath, anyUserInfo: [CodingUserInfoKey: Any]) {
         self.value = value
-        self.codingPath = codingPath
+        self.path = path
         self.userInfo = anyUserInfo
     }
 
@@ -87,20 +128,21 @@ private struct ValueDecoder: Decoder {
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
         guard case .object(let object) = value else { throw mismatch("an object") }
-        return KeyedDecodingContainer(KeyedContainer<Key>(object: object, decoder: self))
+        return KeyedDecodingContainer(KeyedContainer<Key>(object: object, decoder: self, codingPath: codingPath))
     }
 
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
         guard case .array(let array) = value else { throw mismatch("an array") }
-        return UnkeyedContainer(array: array, decoder: self)
+        return UnkeyedContainer(array: array, decoder: self, codingPath: codingPath)
     }
 
     func singleValueContainer() throws -> any SingleValueDecodingContainer {
         SingleValueContainer(decoder: self)
     }
 
-    func child(_ value: JSONValue, key: any CodingKey) -> ValueDecoder {
-        ValueDecoder(value: value, codingPath: codingPath + [key], anyUserInfo: userInfo)
+    /// The decoder of a member or element of this decoder's container, whose path is `containerPath`.
+    func child(_ value: JSONValue, in containerPath: [any CodingKey], at last: LazyCodingPath.Last) -> ValueDecoder {
+        ValueDecoder(value: value, path: LazyCodingPath(parent: containerPath, last: last), anyUserInfo: userInfo)
     }
 
     // Scalar conversions shared by the containers.
@@ -142,8 +184,8 @@ private struct ValueDecoder: Decoder {
 private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     let object: OrderedDictionary<String, JSONValue>
     let decoder: ValueDecoder
+    let codingPath: [any CodingKey]
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var allKeys: [Key] { object.keys.compactMap { Key(stringValue: $0) } }
 
     func contains(_ key: Key) -> Bool { object[key.stringValue] != nil }
@@ -154,7 +196,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
                 key,
                 .init(codingPath: codingPath, debugDescription: "No value associated with key '\(key.stringValue)'."))
         }
-        return decoder.child(value, key: key)
+        return decoder.child(value, in: codingPath, at: .key(key))
     }
 
     func decodeNil(forKey key: Key) throws -> Bool { try child(key).value.isNull }
@@ -176,7 +218,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T? {
         guard let value = object[key.stringValue], !value.isNull else { return nil }
-        return try decoder.child(value, key: key).decode(type)
+        return try decoder.child(value, in: codingPath, at: .key(key)).decode(type)
     }
 
     func nestedContainer<NestedKey: CodingKey>(
@@ -192,25 +234,26 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     }
 
     func superDecoder() throws -> any Decoder {
-        decoder.child(object["super"] ?? .null, key: JSONCodingKey("super"))
+        decoder.child(object["super"] ?? .null, in: codingPath, at: .key(JSONCodingKey("super")))
     }
 
     func superDecoder(forKey key: Key) throws -> any Decoder {
-        decoder.child(object[key.stringValue] ?? .null, key: key)
+        decoder.child(object[key.stringValue] ?? .null, in: codingPath, at: .key(key))
     }
 }
 
 private struct UnkeyedContainer: UnkeyedDecodingContainer {
     let array: [JSONValue]
     let decoder: ValueDecoder
+    let codingPath: [any CodingKey]
     var currentIndex = 0
 
-    init(array: [JSONValue], decoder: ValueDecoder) {
+    init(array: [JSONValue], decoder: ValueDecoder, codingPath: [any CodingKey]) {
         self.array = array
         self.decoder = decoder
+        self.codingPath = codingPath
     }
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var count: Int? { array.count }
     var isAtEnd: Bool { currentIndex >= array.count }
 
@@ -220,7 +263,7 @@ private struct UnkeyedContainer: UnkeyedDecodingContainer {
                 Any.self, .init(codingPath: codingPath, debugDescription: "Unkeyed container is at end."))
         }
         defer { currentIndex += 1 }
-        return decoder.child(array[currentIndex], key: JSONCodingKey(intValue: currentIndex))
+        return decoder.child(array[currentIndex], in: codingPath, at: .index(currentIndex))
     }
 
     mutating func decodeNil() throws -> Bool {
@@ -287,95 +330,157 @@ private struct SingleValueContainer: SingleValueDecodingContainer {
 
 // MARK: - Encoding
 
-/// A mutable node of the tree being encoded; containers keep references so nested encodings
-/// write through to their parent.
-private final class EncodedNode {
-    enum Kind {
+/// The tree one `encode` call builds, shared by all its encoders and containers. Codable's containers outlive the
+/// calls that create them and write into their parent afterwards, so each refers to its value's slot by index: one
+/// object for the whole tree instead of one per value. A member or element that encodes as a single value is stored
+/// in place; only a nested container takes a slot.
+private final class EncodingArena {
+    enum Member {
+        case value(JSONValue)
+        case slot(Int)
+    }
+
+    enum Slot {
         case empty
         case value(JSONValue)
-        case object(ObjectStorage)
-        case array(ArrayStorage)
+        case object(OrderedDictionary<String, Member>)
+        case array([Member])
     }
 
-    final class ObjectStorage {
-        var members = OrderedDictionary<String, EncodedNode>()
+    static let root = 0
+    static let initialCapacity = 8
+    private var slots: [Slot] = [.empty]
+    /// Whether a `nil` optional member is written as `null` rather than left out.
+    let writesNil: Bool
+
+    init(writesNil: Bool) {
+        self.writesNil = writesNil
     }
 
-    final class ArrayStorage {
-        var elements: [EncodedNode] = []
+    func makeSlot() -> Int {
+        slots.append(.empty)
+        return slots.count - 1
     }
 
-    var kind: Kind = .empty
+    func set(_ value: JSONValue, at slot: Int) { slots[slot] = .value(value) }
 
-    var value: JSONValue {
-        switch kind {
+    /// Makes `slot` an object unless it is one: a type may ask for its keyed container more than once.
+    func makeObject(at slot: Int) {
+        if case .object = slots[slot] { return }
+        // Most objects have a few members: room for them up front spares growing the storage one member at a time.
+        var members = OrderedDictionary<String, Member>()
+        members.reserveCapacity(Self.initialCapacity)
+        slots[slot] = .object(members)
+    }
+
+    /// Makes `slot` an array unless it is one.
+    func makeArray(at slot: Int) {
+        if case .array = slots[slot] { return }
+        var elements: [Member] = []
+        elements.reserveCapacity(Self.initialCapacity)
+        slots[slot] = .array(elements)
+    }
+
+    /// Sets a member of the object in `slot`; a repeated key keeps its first place and takes the last value.
+    func setMember(_ member: Member, forKey key: String, in slot: Int) {
+        guard case .object(var members) = slots[slot] else { return }
+        slots[slot] = .empty  // Leaves `members` uniquely referenced, so it grows in place.
+        members[key] = member
+        slots[slot] = .object(members)
+    }
+
+    func append(_ member: Member, to slot: Int) {
+        guard case .array(var elements) = slots[slot] else { return }
+        slots[slot] = .empty
+        elements.append(member)
+        slots[slot] = .array(elements)
+    }
+
+    func count(of slot: Int) -> Int {
+        if case .array(let elements) = slots[slot] { return elements.count }
+        return 0
+    }
+
+    /// What a finished child slot contributes to its parent: its value in place when it holds a single value.
+    func member(for slot: Int) -> Member {
+        if case .value(let value) = slots[slot] { return .value(value) }
+        return .slot(slot)
+    }
+
+    func value(at slot: Int) -> JSONValue {
+        switch slots[slot] {
         case .empty: .object([:])
-        case .value(let v): v
-        case .object(let storage): .object(storage.members.mapValues(\.value))
-        case .array(let storage): .array(storage.elements.map(\.value))
+        case .value(let value): value
+        case .object(let members):
+            .object(OrderedDictionary(uniqueKeys: members.keys, values: members.values.map(value)))
+        case .array(let elements): .array(elements.map(value))
         }
     }
 
-    func objectStorage() -> ObjectStorage {
-        if case .object(let storage) = kind { return storage }
-        let storage = ObjectStorage()
-        kind = .object(storage)
-        return storage
-    }
-
-    func arrayStorage() -> ArrayStorage {
-        if case .array(let storage) = kind { return storage }
-        let storage = ArrayStorage()
-        kind = .array(storage)
-        return storage
+    private func value(_ member: Member) -> JSONValue {
+        switch member {
+        case .value(let value): value
+        case .slot(let slot): value(at: slot)
+        }
     }
 }
 
 private struct ValueEncoder: Encoder {
-    let node: EncodedNode
-    let codingPath: [any CodingKey]
+    let arena: EncodingArena
+    let slot: Int
+    let path: LazyCodingPath
     let userInfo: [CodingUserInfoKey: Any]
 
-    init(node: EncodedNode, codingPath: [any CodingKey], userInfo: [CodingUserInfoKey: any Sendable]) {
-        self.node = node
-        self.codingPath = codingPath
+    var codingPath: [any CodingKey] { path.resolved }
+
+    init(userInfo: [CodingUserInfoKey: any Sendable], writesNil: Bool) {
+        arena = EncodingArena(writesNil: writesNil)
+        slot = EncodingArena.root
+        path = LazyCodingPath(parent: [], last: .none)
         self.userInfo = userInfo
     }
 
-    init(node: EncodedNode, codingPath: [any CodingKey], anyUserInfo: [CodingUserInfoKey: Any]) {
-        self.node = node
-        self.codingPath = codingPath
-        self.userInfo = anyUserInfo
+    init(arena: EncodingArena, slot: Int, path: LazyCodingPath, userInfo: [CodingUserInfoKey: Any]) {
+        self.arena = arena
+        self.slot = slot
+        self.path = path
+        self.userInfo = userInfo
     }
 
     func encode<T: Encodable>(_ value: T) throws {
-        if let json = value as? JSONValue {
-            node.kind = .value(json)
+        if T.self == JSONValue.self {
+            arena.set(value as! JSONValue, at: slot)
             return
         }
         try value.encode(to: self)
     }
 
-    func child(_ node: EncodedNode, key: any CodingKey) -> ValueEncoder {
-        ValueEncoder(node: node, codingPath: codingPath + [key], anyUserInfo: userInfo)
+    /// The encoder of a new slot, a member or element of this encoder's container, whose path is `containerPath`.
+    func child(in containerPath: [any CodingKey], at last: LazyCodingPath.Last) -> ValueEncoder {
+        ValueEncoder(
+            arena: arena, slot: arena.makeSlot(), path: LazyCodingPath(parent: containerPath, last: last),
+            userInfo: userInfo)
     }
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) -> KeyedEncodingContainer<Key> {
-        KeyedEncodingContainer(KeyedEncoder<Key>(storage: node.objectStorage(), encoder: self))
+        arena.makeObject(at: slot)
+        return KeyedEncodingContainer(KeyedEncoder<Key>(encoder: self, codingPath: codingPath))
     }
 
     func unkeyedContainer() -> any UnkeyedEncodingContainer {
-        UnkeyedEncoder(storage: node.arrayStorage(), encoder: self)
+        arena.makeArray(at: slot)
+        return UnkeyedEncoder(encoder: self, codingPath: codingPath)
     }
 
     func singleValueContainer() -> any SingleValueEncodingContainer {
         SingleValueEncoder(encoder: self)
     }
 
-    static func number(_ value: Double, at codingPath: [any CodingKey]) throws -> JSONValue {
+    /// `codingPath` is only built when `value` is not a JSON number.
+    static func number(_ value: Double, at codingPath: @autoclosure () -> [any CodingKey]) throws -> JSONValue {
         guard value.isFinite else {
             throw EncodingError.invalidValue(
-                value, .init(codingPath: codingPath, debugDescription: "\(value) is not valid JSON."))
+                value, .init(codingPath: codingPath(), debugDescription: "\(value) is not valid JSON."))
         }
         return .number(value)
     }
@@ -387,17 +492,75 @@ private struct ValueEncoder: Encoder {
 }
 
 private struct KeyedEncoder<Key: CodingKey>: KeyedEncodingContainerProtocol {
-    let storage: EncodedNode.ObjectStorage
     let encoder: ValueEncoder
-    var codingPath: [any CodingKey] { encoder.codingPath }
+    let codingPath: [any CodingKey]
 
     func set(_ value: JSONValue, _ key: Key) {
-        let node = EncodedNode()
-        node.kind = .value(value)
-        storage.members[key.stringValue] = node
+        encoder.arena.setMember(.value(value), forKey: key.stringValue, in: encoder.slot)
+    }
+
+    /// The encoder of a new member, already in place, for a container or encoder the caller keeps.
+    func child(_ key: Key) -> ValueEncoder {
+        let child = encoder.child(in: codingPath, at: .key(key))
+        encoder.arena.setMember(.slot(child.slot), forKey: key.stringValue, in: encoder.slot)
+        return child
     }
 
     mutating func encodeNil(forKey key: Key) throws { set(.null, key) }
+
+    // Synthesized conformances encode an optional property with `encodeIfPresent`, whose default implementations leave
+    // a `nil` out. These write it as `null` when the encoder asks for it.
+    mutating func encodeIfPresent(_ value: Bool?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: String?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Double?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Float?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: Int64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent(_ value: UInt64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    mutating func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+
+    /// A `nil` optional property: `null`, or nothing.
+    private func absent(_ key: Key) {
+        if encoder.arena.writesNil { set(.null, key) }
+    }
+
     mutating func encode(_ value: Bool, forKey key: Key) throws { set(.bool(value), key) }
     mutating func encode(_ value: String, forKey key: Key) throws { set(.string(value), key) }
     mutating func encode(_ value: Double, forKey key: Key) throws {
@@ -417,10 +580,11 @@ private struct KeyedEncoder<Key: CodingKey>: KeyedEncodingContainerProtocol {
     mutating func encode(_ value: UInt32, forKey key: Key) throws { set(ValueEncoder.integer(value), key) }
     mutating func encode(_ value: UInt64, forKey key: Key) throws { set(ValueEncoder.integer(value), key) }
 
+    /// The member is added once its value is encoded, so a value that fails to encode leaves no member behind.
     mutating func encode<T: Encodable>(_ value: T, forKey key: Key) throws {
-        let node = EncodedNode()
-        try encoder.child(node, key: key).encode(value)
-        storage.members[key.stringValue] = node
+        let child = encoder.child(in: codingPath, at: .key(key))
+        try child.encode(value)
+        encoder.arena.setMember(encoder.arena.member(for: child.slot), forKey: key.stringValue, in: encoder.slot)
     }
 
     mutating func nestedContainer<NestedKey: CodingKey>(
@@ -428,50 +592,44 @@ private struct KeyedEncoder<Key: CodingKey>: KeyedEncodingContainerProtocol {
     )
         -> KeyedEncodingContainer<NestedKey>
     {
-        let node = EncodedNode()
-        storage.members[key.stringValue] = node
-        return encoder.child(node, key: key).container(keyedBy: keyType)
+        child(key).container(keyedBy: keyType)
     }
 
     mutating func nestedUnkeyedContainer(forKey key: Key) -> any UnkeyedEncodingContainer {
-        let node = EncodedNode()
-        storage.members[key.stringValue] = node
-        return encoder.child(node, key: key).unkeyedContainer()
+        child(key).unkeyedContainer()
     }
 
     mutating func superEncoder() -> any Encoder {
-        let node = EncodedNode()
-        storage.members["super"] = node
-        return encoder.child(node, key: JSONCodingKey("super"))
+        let child = encoder.child(in: codingPath, at: .key(JSONCodingKey("super")))
+        encoder.arena.setMember(.slot(child.slot), forKey: "super", in: encoder.slot)
+        return child
     }
 
-    mutating func superEncoder(forKey key: Key) -> any Encoder {
-        let node = EncodedNode()
-        storage.members[key.stringValue] = node
-        return encoder.child(node, key: key)
-    }
+    mutating func superEncoder(forKey key: Key) -> any Encoder { child(key) }
 }
 
 private struct UnkeyedEncoder: UnkeyedEncodingContainer {
-    let storage: EncodedNode.ArrayStorage
     let encoder: ValueEncoder
-    var codingPath: [any CodingKey] { encoder.codingPath }
-    var count: Int { storage.elements.count }
+    let codingPath: [any CodingKey]
+    var count: Int { encoder.arena.count(of: encoder.slot) }
 
-    func append(_ value: JSONValue) {
-        let node = EncodedNode()
-        node.kind = .value(value)
-        storage.elements.append(node)
+    func append(_ value: JSONValue) { encoder.arena.append(.value(value), to: encoder.slot) }
+
+    /// The encoder of a new element, already in place, for a container or encoder the caller keeps.
+    func child() -> ValueEncoder {
+        let child = encoder.child(in: codingPath, at: .index(count))
+        encoder.arena.append(.slot(child.slot), to: encoder.slot)
+        return child
     }
-
-    var nextKey: JSONCodingKey { JSONCodingKey(intValue: count) }
 
     mutating func encodeNil() throws { append(.null) }
     mutating func encode(_ value: Bool) throws { append(.bool(value)) }
     mutating func encode(_ value: String) throws { append(.string(value)) }
-    mutating func encode(_ value: Double) throws { append(try ValueEncoder.number(value, at: codingPath + [nextKey])) }
+    mutating func encode(_ value: Double) throws {
+        append(try ValueEncoder.number(value, at: codingPath + [JSONCodingKey(intValue: count)]))
+    }
     mutating func encode(_ value: Float) throws {
-        append(try ValueEncoder.number(Double(value), at: codingPath + [nextKey]))
+        append(try ValueEncoder.number(Double(value), at: codingPath + [JSONCodingKey(intValue: count)]))
     }
     mutating func encode(_ value: Int) throws { append(.integer(value)) }
     mutating func encode(_ value: Int8) throws { append(ValueEncoder.integer(value)) }
@@ -484,42 +642,33 @@ private struct UnkeyedEncoder: UnkeyedEncodingContainer {
     mutating func encode(_ value: UInt32) throws { append(ValueEncoder.integer(value)) }
     mutating func encode(_ value: UInt64) throws { append(ValueEncoder.integer(value)) }
 
+    /// The element is appended once its value is encoded, as a keyed member is.
     mutating func encode<T: Encodable>(_ value: T) throws {
-        let node = EncodedNode()
-        let key = nextKey
-        storage.elements.append(node)
-        try encoder.child(node, key: key).encode(value)
+        let child = encoder.child(in: codingPath, at: .index(count))
+        try child.encode(value)
+        append(encoder.arena.member(for: child.slot))
     }
+
+    private func append(_ member: EncodingArena.Member) { encoder.arena.append(member, to: encoder.slot) }
 
     mutating func nestedContainer<NestedKey: CodingKey>(
         keyedBy keyType: NestedKey.Type
     ) -> KeyedEncodingContainer<NestedKey> {
-        let node = EncodedNode()
-        let key = nextKey
-        storage.elements.append(node)
-        return encoder.child(node, key: key).container(keyedBy: keyType)
+        child().container(keyedBy: keyType)
     }
 
     mutating func nestedUnkeyedContainer() -> any UnkeyedEncodingContainer {
-        let node = EncodedNode()
-        let key = nextKey
-        storage.elements.append(node)
-        return encoder.child(node, key: key).unkeyedContainer()
+        child().unkeyedContainer()
     }
 
-    mutating func superEncoder() -> any Encoder {
-        let node = EncodedNode()
-        let key = nextKey
-        storage.elements.append(node)
-        return encoder.child(node, key: key)
-    }
+    mutating func superEncoder() -> any Encoder { child() }
 }
 
 private struct SingleValueEncoder: SingleValueEncodingContainer {
     let encoder: ValueEncoder
     var codingPath: [any CodingKey] { encoder.codingPath }
 
-    func set(_ value: JSONValue) { encoder.node.kind = .value(value) }
+    func set(_ value: JSONValue) { encoder.arena.set(value, at: encoder.slot) }
 
     mutating func encodeNil() throws { set(.null) }
     mutating func encode(_ value: Bool) throws { set(.bool(value)) }
@@ -537,51 +686,4 @@ private struct SingleValueEncoder: SingleValueEncodingContainer {
     mutating func encode(_ value: UInt32) throws { set(ValueEncoder.integer(value)) }
     mutating func encode(_ value: UInt64) throws { set(ValueEncoder.integer(value)) }
     mutating func encode<T: Encodable>(_ value: T) throws { try encoder.encode(value) }
-}
-
-// MARK: - Pretty printing
-
-extension JSONValue {
-    /// Serializes the value as JSON text.
-    /// - Parameters:
-    ///   - prettyPrinted: indent nested values with two spaces.
-    ///   - sortedKeys: sort object members by name instead of keeping their order.
-    public func jsonString(prettyPrinted: Bool, sortedKeys: Bool = false) -> String {
-        guard prettyPrinted || sortedKeys else { return jsonString }
-        var output = ""
-        write(to: &output, indent: prettyPrinted ? 0 : nil, sortedKeys: sortedKeys)
-        return output
-    }
-
-    private func write(to output: inout String, indent: Int?, sortedKeys: Bool) {
-        func newline(_ level: Int) {
-            guard let _ = indent else { return }
-            output += "\n" + String(repeating: "  ", count: level)
-        }
-        switch self {
-        case .array(let values) where !values.isEmpty:
-            output += "["
-            for (index, value) in values.enumerated() {
-                if index > 0 { output += "," }
-                newline((indent ?? 0) + 1)
-                value.write(to: &output, indent: indent.map { $0 + 1 }, sortedKeys: sortedKeys)
-            }
-            newline(indent ?? 0)
-            output += "]"
-        case .object(let object) where !object.isEmpty:
-            output += "{"
-            let keys = sortedKeys ? object.keys.sorted() : object.keys
-            for (index, key) in keys.enumerated() {
-                if index > 0 { output += "," }
-                newline((indent ?? 0) + 1)
-                JSONValue.writeString(key, to: &output)
-                output += indent == nil ? ":" : ": "
-                object[key]!.write(to: &output, indent: indent.map { $0 + 1 }, sortedKeys: sortedKeys)
-            }
-            newline(indent ?? 0)
-            output += "}"
-        default:
-            write(to: &output)
-        }
-    }
 }

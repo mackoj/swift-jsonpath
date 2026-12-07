@@ -61,6 +61,138 @@ struct JSONValueCodingTests {
         #expect(try JSONValue(encoding: Optional<Int>.none) == .null)
     }
 
+    /// The path of every container and value, as `init(from:)` and `encode(to:)` see it and as errors report it.
+    struct PathRecorder: Codable {
+        let paths: [String]
+
+        init(paths: [String]) { self.paths = paths }
+
+        init(from decoder: any Decoder) throws {
+            var paths = [Self.describe(decoder.codingPath)]
+            var array = try decoder.unkeyedContainer()
+            paths.append(Self.describe(array.codingPath))
+            let object = try array.nestedContainer(keyedBy: JSONCodingKeyForTests.self)
+            paths.append(Self.describe(object.codingPath))
+            let leaf = try object.superDecoder(forKey: JSONCodingKeyForTests(stringValue: "leaf"))
+            paths.append(Self.describe(leaf.codingPath))
+            self.paths = paths
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var array = encoder.unkeyedContainer()
+            var object = array.nestedContainer(keyedBy: JSONCodingKeyForTests.self)
+            let leaf = object.superEncoder(forKey: JSONCodingKeyForTests(stringValue: "leaf"))
+            var single = leaf.singleValueContainer()
+            try single.encode(Self.describe(leaf.codingPath))
+        }
+
+        static func describe(_ path: [any CodingKey]) -> String {
+            path.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: "/")
+        }
+    }
+
+    struct JSONCodingKeyForTests: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) {
+            self.stringValue = String(intValue)
+            self.intValue = intValue
+        }
+    }
+
+    @Test func decodersAndContainersReportTheirCodingPath() throws {
+        // Given a recorder nested under a key and an index
+        struct Outer: Decodable { let items: [PathRecorder] }
+        let value: JSONValue = ["items": [[["leaf": 1]], [["leaf": 2]]]]
+
+        // When it is decoded
+        let outer = try value.decode(as: Outer.self)
+
+        // Then each level sees the path down to it
+        #expect(outer.items[1].paths == ["items/1", "items/1", "items/1/0", "items/1/0/leaf"])
+    }
+
+    @Test func encodersReportTheirCodingPath() throws {
+        struct Outer: Encodable { let items: [PathRecorder] }
+        let value = try JSONValue(encoding: Outer(items: [PathRecorder(paths: []), PathRecorder(paths: [])]))
+        #expect(value["items"]?[1]?[0]?["leaf"] == "items/1/0/leaf")
+    }
+
+    @Test func errorsReportTheCodingPath() throws {
+        // Given a value whose fault sits deep inside arrays and objects
+        struct Review: Codable { let stars: Int }
+        struct Book: Codable { let reviews: [Review] }
+        let value: JSONValue = [["reviews": [["stars": 5], ["stars": "many"]]]]
+        let infinite = [Book(reviews: []), Book(reviews: [Review(stars: 1)])]
+
+        // When it is decoded, or a non-finite number is encoded
+        let decoding = try #require(throws: DecodingError.self) { try value.decode(as: [Book].self) }
+        struct Price: Encodable { let amounts: [Double] }
+        let encoding = try #require(throws: EncodingError.self) {
+            try JSONValue(encoding: ["shop": Price(amounts: [1, .infinity])])
+        }
+
+        // Then the errors carry the path to the fault
+        guard case .typeMismatch(_, let context) = decoding else { Issue.record("\(decoding)"); return }
+        #expect(PathRecorder.describe(context.codingPath) == "0/reviews/1/stars")
+        guard case .invalidValue(_, let encodingContext) = encoding else { Issue.record("\(encoding)"); return }
+        #expect(PathRecorder.describe(encodingContext.codingPath) == "shop/amounts/1")
+        #expect(try JSONValue(encoding: infinite)[1]?["reviews"]?[0]?["stars"] == 1)
+    }
+
+    @Test func printsEveryKindOfValue() throws {
+        // Given strings that need escaping, multibyte text, every number shape and empty containers
+        let value: JSONValue = [
+            "text": .string("quote \" backslash \\ slash / tab \t newline \n bell \u{07} nul \u{00} é 🎈"),
+            "integers": [0, 7, -42, .integer(Int.max), .integer(Int.min)],
+            "numbers": [.number(2.5), .number(-0.125), .number(1e20), .number(3), .number(-0.0), .number(1e-7)],
+            "other": [true, false, nil, [], [:], .number(.infinity)],
+        ]
+
+        // When it is printed compactly and pretty
+        let compact = value.jsonString
+        let pretty = value.jsonString(prettyPrinted: true, sortedKeys: true)
+
+        // Then the text is exactly what it was
+        #expect(
+            compact
+                == #"{"text":"quote \" backslash \\ slash / tab \t newline \n bell \u0007 nul \u0000 é 🎈","integers":[0,7,-42,9223372036854775807,-9223372036854775808],"numbers":[2.5,-0.125,1e+20,3,0,1e-07],"other":[true,false,null,[],{},null]}"#
+        )
+        #expect(pretty.hasPrefix("{\n  \"integers\": [\n    0,\n    7,"))
+        #expect(
+            pretty.hasSuffix(
+                "\"text\": \"quote \\\" backslash \\\\ slash / tab \\t newline \\n bell \\u0007 nul \\u0000 é 🎈\"\n}"))
+        #expect(try JSONValue(parsing: compact) == JSONValue(parsing: pretty))
+    }
+
+    @Test func nilPropertiesAreLeftOutUnlessAskedFor() throws {
+        // Given optional properties of every kind, nil, in an encoder that writes them and one that does not
+        struct Optionals: Encodable {
+            var text: String? = nil
+            var count: Int? = nil
+            var ratio: Double? = nil
+            var flag: Bool? = nil
+            var small: UInt8? = nil
+            var nested: [String]? = nil
+            var present: Int? = 1
+        }
+        var writesNull = JSONValueEncoder()
+        writesNull.nilEncoding = .null
+
+        // When they are encoded
+        let omitted = try JSONValueEncoder().encode(Optionals())
+        let written = try writesNull.encode(Optionals())
+
+        // Then the default leaves them out, as synthesized Codable asks, and `.null` writes them in order
+        #expect(omitted == ["present": 1])
+        #expect(
+            written == [
+                "text": nil, "count": nil, "ratio": nil, "flag": nil, "small": nil, "nested": nil, "present": 1,
+            ])
+        #expect(written.objectValue?.keys == ["text", "count", "ratio", "flag", "small", "nested", "present"])
+    }
+
     @Test func prettyPrinting() throws {
         let value: JSONValue = ["b": [1, ["c": true]], "a": [:], "e": []]
         #expect(

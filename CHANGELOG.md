@@ -10,8 +10,36 @@
   features. Platform minimums are unchanged: macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1.
 - CI builds Linux on Swift 6.2 and 6.4, and macOS on Xcode 26 or later.
 
+### Performance
+
+Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
+
+- `OrderedDictionary` and the `JSONValueDecoder.decode` entry points are `@inlinable`, so code in another module, where
+  `JSONValue` objects are read and built, is specialized instead of running generic code that boxes keys and values.
+  Reading three members of each book from another module: 4.2 ms / 90k allocations → 0.13 ms / 0. Building the book
+  objects: 23.2 ms / 320k → 3.2 ms / 40k. Decoding the books: 39.7 ms → 36.1 ms.
+- `JSONValueDecoder` and `JSONValueEncoder` build a coding path only when something reads it, usually an error: a
+  container builds its own once and its members share it. Decoding the books: 36.1 ms / 235k allocations → 30.0 ms /
+  155k.
+- `JSONValueEncoder` builds its tree in one arena: containers refer to their value by index, a member or element that
+  encodes as a single value is stored in place, and objects and arrays start with room for 8 members. It used to
+  allocate a node object, and a storage object for each container, per value. Encoding the books: 45.4 ms / 405k
+  allocations → 31.6 ms / 205k.
+- JSON printing writes UTF-8 bytes into one buffer, copies the bytes of a string that need no escaping a run at a
+  time and writes integers digit by digit, instead of appending to a `String` piece by piece. `jsonString`: 14.8 ms →
+  3.7 ms; pretty and sorted: 23.9 ms → 7.2 ms.
+
 ### Added
 
+- `JSONValueEncoder.nilEncoding`: `.omit` (the default, unchanged) leaves a `nil` optional property out, `.null` writes
+  the member as `null`, as swift-serialization's `@CommonCodable` does.
+- `JSONValueDecoder.decode(_:parsing:)` decodes a `Decodable` type from JSON text (`String`, `Span<UInt8>` or bytes)
+  without building a `JSONValue`: one pass checks the text, as `JSONValue(parsing:)` would and with the same errors,
+  into a flat list of its values, and strings and numbers are read from the bytes only when decoded. The check keeps
+  its own stack of open containers instead of recursing. Decoding the 1.4 MB store: 54.4 ms / 365k allocations on
+  main through a `JSONValue`, 43.4 ms / 285k after this release's other changes, 33.4 ms / 150k with `parsing:`.
+- `JSONValue.jsonBytes(prettyPrinted:sortedKeys:)` prints the UTF-8 bytes of the text `jsonString` holds, for a file
+  or a socket, without making a `String`.
 - `CHEATSHEET.md`, a one-page summary of JSONPath syntax in both Dialects and of JSON Pointer, each example with what
   it selects from a sample document. The library ships it as `JSONPath.cheatSheet`, a Markdown string an app can show
   next to a field where people type paths; tests keep the two identical and run every example.

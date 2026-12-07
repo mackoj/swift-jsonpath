@@ -61,6 +61,7 @@ struct ReadmeTests {
         let bytes = Array(#"{"id": 7, "tags": ["a", "b"]}"#.utf8)
         let value = try JSONValue(parsing: bytes.span)
         #expect(value["id"] == 7)
+        #expect(value.jsonBytes() == Array(#"{"id":7,"tags":["a","b"]}"#.utf8))
         do {
             _ = try JSONValue(parsing: Array("[1,".utf8).span)
             Issue.record("expected a parse error")
@@ -132,6 +133,8 @@ struct ReadmeTests {
         let value = try JSONValue(encoding: books)
         #expect(value[0]?.objectValue?.keys == ["title", "price"])
         #expect(value.jsonString(prettyPrinted: true).hasPrefix("[\n  {\n    \"title\": "))
+        let dune = try JSONValueDecoder().decode(Book.self, parsing: #"{"title": "Dune", "price": 9.99}"#)
+        #expect(dune == Book(title: "Dune", price: 9.99))
     }
 
     @Test func validation() {
