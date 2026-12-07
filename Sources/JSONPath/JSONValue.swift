@@ -22,7 +22,7 @@ extension JSONValue {
     public var intValue: Int? {
         switch self {
         case .integer(let v): v
-        case .number(let v) where v.rounded() == v && abs(v) < 9.0e18: Int(v)
+        case .number(let v) where v.rounded() == v && abs(v) < 9.0e18: Int(exactly: v)
         default: nil
         }
     }
@@ -199,10 +199,10 @@ struct JSONTextWriter {
         switch value {
         case .null: bytes.append(contentsOf: "null".utf8)
         case .bool(let bool): bytes.append(contentsOf: (bool ? "true" : "false").utf8)
-        case .integer(let integer): write(integer)
+        case .integer(let integer): write(Int64(integer))
         case .number(let number):
             if number.isFinite, number.rounded() == number, abs(number) < 1e15 {
-                write(Int(number))
+                write(Int64(number))
             } else if number.isFinite {
                 bytes.append(contentsOf: String(number).utf8)
             } else {
@@ -252,7 +252,8 @@ struct JSONTextWriter {
     }
 
     /// The decimal digits of `integer`, written from the last; its magnitude keeps `Int.min` exact.
-    private mutating func write(_ integer: Int) {
+    /// `Int64`, not `Int`: a whole `Double` below 1e15 does not fit a 32-bit `Int` (watchOS on arm64_32).
+    private mutating func write(_ integer: Int64) {
         if integer < 0 { bytes.append(UInt8(ascii: "-")) }
         var magnitude = integer.magnitude
         var digits = 1

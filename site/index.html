@@ -224,7 +224,7 @@ footer a { color: var(--muted); }
         <li>Jayway dialect</li>
         <li>JSON Pointer</li>
         <li>Zero dependencies</li>
-        <li>Swift 6.2</li>
+        <li>Swift 6.4</li>
         <li>MIT</li>
       </ul>
       <h1>JSONPath for Swift.<br><em>Both dialects. No dependencies.</em></h1>
@@ -555,7 +555,7 @@ for token in JSONPath.tokens(in: query) {
       <div class="stat"><b>715 / 715</b><span>cases of the official JSONPath Compliance Test Suite passed, in RFC 9535 mode</span></div>
       <div class="stat"><b>322</b><span>tests from Sextant's suite, ported to Swift Testing, pin the Jayway dialect</span></div>
       <div class="stat"><b>0</b><span>dependencies and 0 imports: not even Foundation</span></div>
-      <div class="stat"><b>3</b><span>CI builds on every change: Linux on Swift 6.2 and 6.4, and macOS, plus API-breakage and DocC checks</span></div>
+      <div class="stat"><b>2</b><span>CI builds on every change, Linux and macOS on Swift 6.4 with warnings as errors, each building a consumer package; macOS builds every Apple platform. Plus API-breakage and DocC checks</span></div>
     </div>
     <p class="small">A differential run against Sextant agrees on every input except where Sextant itself is buggy; those differences are commented in the tests.</p>
     <div class="table-scroll">
@@ -591,7 +591,7 @@ targets: [
       </div>
       <div>
         <ul>
-          <li><strong>Swift 6.2+</strong> on Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+ and visionOS 1+.</li>
+          <li><strong>Swift 6.4+</strong> on Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+ and visionOS 1+.</li>
           <li><strong>One product, <code>JSONPath</code></strong>: both dialects, <code>JSONValue</code>, JSON Pointer, mutations and the <code>Codable</code> bridge.</li>
           <li>API reference on the <a href="https://swiftpackageindex.com/mackoj/swift-jsonpath/documentation/jsonpath">Swift Package Index</a>; guide and examples in the <a href="https://github.com/mackoj/swift-jsonpath#readme">README</a>; the syntax of both dialects on one page in the <a href="https://github.com/mackoj/swift-jsonpath/blob/main/CHEATSHEET.md">cheat sheet</a>, which the library also ships as <code>JSONPath.cheatSheet</code>.</li>
         </ul>
