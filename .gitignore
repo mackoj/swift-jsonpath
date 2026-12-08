@@ -11,3 +11,5 @@ Package.resolved
 /Benchmarks/.build
 /Benchmarks/.swiftpm
 /Benchmarks/.benchmarkBaselines
+/Benchmarks/Comparison/.build
+/Benchmarks/Comparison/.swiftpm

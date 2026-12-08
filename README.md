@@ -319,6 +319,28 @@ git switch - && swift package --package-path Benchmarks benchmark baseline compa
 Benchmarks/scripts/profile.sh 'Query RFC 9535, descendants, large'
 ```
 
+`Benchmarks/Comparison/`, another package, runs the same document through other Swift libraries: parsing, three
+queries and decoding a `Codable` model, each library checked to select the same values before it is measured. On
+Apple silicon (p50, 1.4 MB):
+
+| Workload | swift-jsonpath 1.0.0 | [Sextant](https://github.com/KittyMac/Sextant) 0.4.41 | [SwiftPath](https://github.com/g-mark/SwiftPath) 1.0.0 | [RBBJSON](https://github.com/robb/RBBJSON) |
+|---|---:|---:|---:|---:|
+| Parse | 7.1 ms | 14.0 ms | 6.9 ms ¹ | 200 ms ² |
+| Allocations to parse | 120 k | 190 k | 50 k ¹ | 2,710 k ² |
+| Peak memory while parsing ³ | 64 MB | 60 MB | 62 MB ¹ | 70 MB ² |
+| `$.store.book[*].author` | 0.18 ms | 2.3 ms | 3.6 ms | 1.1 ms |
+| `$..author` | 0.82 ms | 6.0 ms | unsupported | 4.5 ms |
+| `$.store.book[?(@.price < 10 && @.category == 'fiction')].title` | 0.77 ms | 6.8 ms | 6.1 ms | 0.55 ms ⁴ |
+
+¹ Foundation's `JSONSerialization`, which SwiftPath queries. ² Foundation's `JSONDecoder`, which RBBJSON parses with.
+³ Resident memory of the whole process, which holds the same 58 MB of fixtures in every run. ⁴ A compiled Swift
+closure, not a parsed expression. Decoding the store into a `Codable` model takes 17.0 ms with `JSONValueDecoder` and
+19.3 ms with `JSONDecoder`.
+
+```sh
+swift package --package-path Benchmarks/Comparison benchmark
+```
+
 ## Contributing
 
 Contributions are welcome from everyone, through the same process and review. Bug fixes and documentation
