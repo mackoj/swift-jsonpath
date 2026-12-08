@@ -207,6 +207,7 @@ footer a { color: var(--muted); }
       <a href="#pointer">JSON Pointer</a>
       <a href="#features">Features</a>
       <a href="#dialects">Dialects</a>
+      <a href="#cheatsheet">Cheat sheet</a>
       <a href="#tour">Code tour</a>
       <a href="#install">Install</a>
       <a class="gh" href="https://github.com/mackoj/swift-jsonpath">GitHub</a>
@@ -417,6 +418,28 @@ try copy.set([&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99], at:
       </table>
     </div>
     <p class="small">The complete table is in the <a href="https://github.com/mackoj/swift-jsonpath#jayway-dialect">README</a>.</p>
+  </div>
+</section>
+
+<section id="cheatsheet">
+  <div class="wrap">
+    <p class="eyebrow">Cheat sheet</p>
+    <h2>Both dialects and JSON Pointer on one page. In the library, too.</h2>
+    <p class="lead">The <a href="https://github.com/mackoj/swift-jsonpath/blob/main/CHEATSHEET.md">cheat sheet</a> runs every example against one small bookstore and shows what it selects: the basics, RFC 9535 and Jayway filters, Jayway operators and path functions, the differences between the dialects, and JSON Pointer. The library ships the same Markdown as <code>JSONPath.cheatSheet</code>, so an app can show it next to the field where people type paths.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Query</th><th>Selects</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>$.store.book[*].author</code></td><td>every element</td><td><code>["Nigel Rees", "Herman Melville", "J. R. R. Tolkien"]</code></td></tr>
+          <tr><td><code>$..price</code></td><td><code>..</code> searches at every depth</td><td><code>[8.95, 8.99, 22.99, 19.95]</code></td></tr>
+          <tr><td><code>$.store.book[?@.price &lt; 10].title</code></td><td>a comparison: <code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td><td><code>["Sayings of the Century", "Moby Dick"]</code></td></tr>
+          <tr><td><code>$..book[?(@.author =~ /.*REES/i)].title</code></td><td>Jayway: <code>=~ /regex/flags</code>, <code>i</code> ignores case</td><td><code>["Sayings of the Century"]</code></td></tr>
+          <tr><td><code>$.store.book.length()</code></td><td>Jayway: the number of elements (or members, or characters)</td><td><code>[3]</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="code" style="margin-top: 20px"><pre><code class="swift" data-readme>let help = JSONPath.cheatSheet                  // the text of CHEATSHEET.md</code></pre></div>
+    <p class="small">It has headings and tables: render it with a view that supports GitHub-flavoured Markdown, as SwiftUI's <code>Text</code> renders inline Markdown only.</p>
   </div>
 </section>
 
