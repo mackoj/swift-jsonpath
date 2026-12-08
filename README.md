@@ -30,7 +30,7 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
   and an order-preserving **Codable** bridge (`JSONValueDecoder` / `JSONValueEncoder`).
 - Swift 6.4+, strict concurrency and strict memory safety, typed errors, everything `Sendable`.
   Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+, visionOS 1+. On Linux it links nothing but the
-  standard library and libm.
+  Swift standard library.
 
 ## Installation
 
