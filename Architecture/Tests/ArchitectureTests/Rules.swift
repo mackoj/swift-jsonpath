@@ -13,7 +13,7 @@ extension Rule {
         howToFix: """
             Write it against the standard library, as the number formatting, regexes and Unicode handling already \
             are. Platform differences go behind `#if os(…)` without importing anything; `rounded()` and \
-            `squareRoot()` already link libm in `Package.swift`. A new dependency is a decision for the maintainer, \
+            `squareRoot()` need nothing more: the standard library links libm itself. A new dependency is a decision for the maintainer, \
             recorded in `Package.swift` and CONSTRAINTS.md first.
             """,
         badExample: """

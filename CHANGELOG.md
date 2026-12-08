@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The manifest no longer links libm on Linux and Android: the Swift standard library already links it, so
+  `Package.swift` declares no linker settings. Checked with `swift test` in `swift:6.4` containers on Linux arm64
+  and x86_64; the Swift Package Index builds Android.
+
 ## 1.0.0 (2026-12-08)
 
 The first stable release: 1.x keeps this API. It is 1.0.0-rc.2 with the README and site installing 1.0.0; the rc

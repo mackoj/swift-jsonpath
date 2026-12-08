@@ -18,11 +18,7 @@ let package = Package(
     targets: [
         .target(
             name: "JSONPath",
-            swiftSettings: strictSettings,
-            linkerSettings: [
-                // `rounded()` / `squareRoot()` come from libm, which Foundation would otherwise pull in.
-                .linkedLibrary("m", .when(platforms: [.linux, .android]))
-            ]
+            swiftSettings: strictSettings
         ),
         .testTarget(
             name: "JSONPathTests",
