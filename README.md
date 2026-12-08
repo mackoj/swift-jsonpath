@@ -319,6 +319,13 @@ git switch - && swift package --package-path Benchmarks benchmark baseline compa
 Benchmarks/scripts/profile.sh 'Query RFC 9535, descendants, large'
 ```
 
+## Contributing
+
+Contributions are welcome from everyone, through the same process and review. Bug fixes and documentation
+can go straight to a pull request; new features and API changes start with an issue. [CONTRIBUTING.md](CONTRIBUTING.md)
+explains how, [SECURITY.md](SECURITY.md) how to report a vulnerability privately, and everyone taking part follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Test fixtures keep their own licenses, as noted above.
