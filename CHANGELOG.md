@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 (2026-12-08)
+
+No API change.
 
 - The manifest no longer links libm on Linux and Android: the Swift standard library already links it, so
   `Package.swift` declares no linker settings. Checked with `swift test` in `swift:6.4` containers on Linux arm64
   and x86_64; the Swift Package Index builds Android.
 - `Benchmarks/Comparison/` benchmarks swift-jsonpath against Sextant, SwiftPath, RBBJSON and Foundation's parsers;
   the README and the site show its numbers in place of the 0.x comparison.
+- The site has a cheat sheet section, quoting `CHEATSHEET.md` and `JSONPath.cheatSheet`.
+- Contributions are open: `CONTRIBUTING.md`, a Code of Conduct, `SECURITY.md` (private vulnerability reporting) and
+  issue and pull request templates. CI skips the Swift jobs on changes that don't touch Swift.
 
 ## 1.0.0 (2026-12-08)
 
