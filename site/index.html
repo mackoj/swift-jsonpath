@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>swift-jsonpath · JSONPath for Swift</title>
-<meta name="description" content="A complete JSONPath implementation in pure Swift: RFC 9535 and the Jayway dialect, JSON Pointer, path-driven mutations and an order-preserving JSON model with a Codable bridge. No Foundation, no dependencies, Apple platforms and Linux.">
+<meta name="description" content="A complete JSONPath implementation in pure Swift: RFC 9535 and the Jayway dialect, JSON Pointer, path-driven mutations and an order-preserving JSON model with Codable bridging. Optional swift-serialization support. Apple platforms and Linux.">
 <meta property="og:title" content="swift-jsonpath · JSONPath for Swift">
 <meta property="og:description" content="RFC 9535 (715/715 compliance cases) and the Jayway dialect (Sextant's whole suite), JSON Pointer and mutations. Pure Swift 6, no Foundation, no dependencies.">
 <meta property="og:type" content="website">
@@ -381,7 +381,7 @@ try copy.set([&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99], at:
       <div class="feature">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
         <h3>An order-preserving JSON model</h3>
-        <p><code>JSONValue</code> keeps object members in document order through parsing, querying, mutation and printing. A strict RFC 8259 parser, a pretty printer, and a <code>Codable</code> bridge that keeps key order too.</p>
+        <p><code>JSONValue</code> keeps object members in document order through parsing, querying, mutation and printing. A strict RFC 8259 parser, a pretty printer, and a <code>Codable</code> bridge that keeps key order too. An optional <code>JSONPathSerialization</code> module bridges swift-serialization 0.1.x behind the off-by-default <code>Serialization</code> trait.</p>
       </div>
       <div class="feature">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></div>

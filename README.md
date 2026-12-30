@@ -205,6 +205,49 @@ To decode a whole document, `decode(_:parsing:)` reads JSON text, a `Span<UInt8>
 `JSONValueEncoder` leaves a `nil` optional property out, as synthesized `Encodable` conformances ask; set its
 `nilEncoding` to `.null` to write the member as `null` instead, as swift-serialization's macros do.
 
+### swift-serialization (experimental)
+
+[swift-serialization](https://github.com/swiftlang/swift-serialization) is the successor to Codable: conformances
+come from macros, errors are typed, and coders are generic rather than existential. The `JSONPathSerialization` module
+bridges it and `JSONValue`. It is an experiment behind the `Serialization` trait, off by default: without the trait,
+swift-jsonpath still has no dependencies.
+
+swift-serialization 0.1.x needs Swift 6.4 and OS 27 on Apple platforms, and a manifest cannot see which traits are on, so
+`SWIFT_SERIALIZATION=1` declares the dependency, raises the floor to OS 27 and turns the trait on:
+`SWIFT_SERIALIZATION=1 swift test`. From another package, build with `SWIFT_SERIALIZATION=1` too, enable the trait and
+add both libraries:
+
+```swift
+.package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "0.1.0", traits: ["Serialization"]),
+.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.1.0")),
+// in the target:
+.product(name: "JSONPathSerialization", package: "swift-jsonpath"),
+.product(name: "Serialization", package: "swift-serialization"),
+.product(name: "SerializationJSON", package: "swift-serialization"),
+```
+
+```swift
+import JSONPathSerialization
+import Serialization
+import SerializationJSON
+
+@CommonSerializable
+@CommonDeserializable
+struct Price { let title: String; let price: Double }
+let prices = try CommonJSONValueDecoder().decode(Price.self, from: JSONPath("$.store.book[*]").values(in: document))
+let value = try CommonJSONValueEncoder().encode(prices[0])     // keeps member order
+
+// JSONValue is CommonSerializable and CommonDeserializable.
+let parsed = try JSONDeserializer().deserialize(JSONValue.self, from: Array(#"{"a": [1, 2.5]}"#.utf8).span.bytes)
+```
+
+`CommonJSONValueDecoder` and `CommonJSONValueEncoder` read and write what `JSONValueDecoder` and `JSONValueEncoder`
+do, with typed `DeserializationError` and `SerializationError` values carrying a structure path. One difference comes
+from the macros, which write a `nil` property as `null` where synthesized Codable leaves the key out. The
+`SWIFT_SERIALIZATION=1 swift package --package-path Benchmarks benchmark` command adds opt-in workloads for decoding
+query results, decoding the store from text, encoding the decoded books, and reading and writing a whole `JSONValue`;
+run them on the target toolchain before making performance claims.
+
 ### Validation and errors
 
 ```swift

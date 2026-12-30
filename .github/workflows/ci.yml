@@ -86,13 +86,17 @@ jobs:
         run: swift build --build-tests
       - name: Test
         run: swift test
+      - name: Serialization trait
+        env:
+          SWIFT_SERIALIZATION: "1"
+        run: swift test
       - name: Consumer package
         run: swift test --package-path Consumer
       - name: Apple platforms
         # Builds the library for each platform the manifest declares, at its declared deployment target.
         run: |
           for platform in iOS tvOS watchOS visionOS; do
-            xcodebuild build -quiet -scheme swift-jsonpath -destination "generic/platform=$platform"
+            xcodebuild build -quiet -scheme JSONPath -destination "generic/platform=$platform"
           done
       - name: Architecture rules
         run: swift test --package-path Architecture

@@ -59,8 +59,13 @@ Numbers are p50 on the 1.4 MB store of `Benchmarks/`, before → after.
 
 ### Added
 
+- `JSONPathSerialization` (experimental, behind the `Serialization` trait, off by default): `CommonJSONValueDecoder`
+  and `CommonJSONValueEncoder` convert between swift-serialization 0.1.x's `CommonDeserializable`/
+  `CommonSerializable` types and `JSONValue`, and `JSONValue` itself conforms for use with its consuming JSON coders.
+  `SWIFT_SERIALIZATION=1` turns the trait on and raises the floor to Swift 6.4 and OS 27, which swift-serialization
+  needs. Without the trait, nothing changes: no dependency is fetched or built.
 - `JSONValueEncoder.nilEncoding`: `.omit` (the default, unchanged) leaves a `nil` optional property out, `.null` writes
-  the member as `null`, as swift-serialization's `@CommonCodable` does.
+  the member as `null`, as swift-serialization's `@CommonSerializable`/`@CommonDeserializable` macros do.
 - `JSONValueDecoder.decode(_:parsing:)` decodes a `Decodable` type from JSON text (`String`, `Span<UInt8>` or bytes)
   without building a `JSONValue`: one pass checks the text, as `JSONValue(parsing:)` would and with the same errors,
   into a flat list of its values, and strings and numbers are read from the bytes only when decoded. The check keeps
