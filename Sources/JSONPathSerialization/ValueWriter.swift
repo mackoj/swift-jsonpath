@@ -184,7 +184,8 @@ struct ObjectWriter: CommonStructSerializer, CommonDictionarySerializer {
         let key = String(copying: key)
         let fields = self.fields
         let structurePath = self.structurePath
-        return ValueWriter(output: ValueOutput { value in fields.append(key: key, value: value) },
+        return ValueWriter(
+            output: ValueOutput { value in fields.append(key: key, value: value) },
             structurePath: structurePath.appending(key))
     }
 
@@ -193,23 +194,26 @@ struct ObjectWriter: CommonStructSerializer, CommonDictionarySerializer {
         fields.hasInvalidKey = false
         let fields = self.fields
         let structurePath = self.structurePath
-        return ValueWriter(output: ValueOutput { value in
-            switch value {
-            case .string(let key): fields.pendingKey = key
-            case .integer(let key): fields.pendingKey = String(key)
-            default: fields.hasInvalidKey = true
-            }
-        }, structurePath: structurePath)
+        return ValueWriter(
+            output: ValueOutput { value in
+                switch value {
+                case .string(let key): fields.pendingKey = key
+                case .integer(let key): fields.pendingKey = String(key)
+                default: fields.hasInvalidKey = true
+                }
+            }, structurePath: structurePath)
     }
 
     mutating func valueSerializer() throws(SerializationError) -> ValueWriter {
         guard !fields.hasInvalidKey, let key = fields.pendingKey else {
-            throw .invalidValue("JSON object key", at: structurePath, message: "A JSON object key must be a string or integer.")
+            throw .invalidValue(
+                "JSON object key", at: structurePath, message: "A JSON object key must be a string or integer.")
         }
         fields.pendingKey = nil
         let fields = self.fields
         let structurePath = self.structurePath
-        return ValueWriter(output: ValueOutput { value in fields.append(key: key, value: value) },
+        return ValueWriter(
+            output: ValueOutput { value in fields.append(key: key, value: value) },
             structurePath: structurePath.appending(key))
     }
 
@@ -236,7 +240,8 @@ struct ArrayWriter: CommonArraySerializer {
         let index = elements.values.count
         let elements = self.elements
         let structurePath = self.structurePath
-        return ValueWriter(output: ValueOutput { value in elements.values.append(value) },
+        return ValueWriter(
+            output: ValueOutput { value in elements.values.append(value) },
             structurePath: structurePath.appending(index: index))
     }
 

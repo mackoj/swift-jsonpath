@@ -138,7 +138,8 @@ struct ReadmeTests {
         #expect(prices.first == ReadmePrice(title: "Sayings of the Century", price: 8.95))
         let value = try CommonJSONValueEncoder().encode(prices[0])
         #expect(value.objectValue?.keys == ["title", "price"])
-        let parsed = try JSONDeserializer().deserialize(JSONValue.self, from: Array(#"{"a": [1, 2.5]}"#.utf8).span.bytes)
+        let parsed = try JSONDeserializer().deserialize(
+            JSONValue.self, from: Array(#"{"a": [1, 2.5]}"#.utf8).span.bytes)
         #expect(parsed == ["a": [1, 2.5]])
     }
     #endif

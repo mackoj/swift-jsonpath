@@ -75,7 +75,9 @@ public struct CommonJSONValueEncoder: Hashable, Sendable {
 /// Reads and writes itself with swift-serialization coders. The JSON coders preserve member order and the precision
 /// represented by this library's integer and floating-point cases.
 extension JSONValue: CommonSerializable, CommonDeserializable {
-    public func serialize(to serializer: consuming some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+    public func serialize(
+        to serializer: consuming some CommonSerializer & ~Copyable & ~Escapable
+    ) throws(SerializationError) {
         try serializeValue(to: serializer)
     }
 
@@ -85,7 +87,9 @@ extension JSONValue: CommonSerializable, CommonDeserializable {
         try deserializer.deserializeAny(CommonJSONValueVisitor())
     }
 
-    private func serializeValue(to serializer: consuming some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+    private func serializeValue(
+        to serializer: consuming some CommonSerializer & ~Copyable & ~Escapable
+    ) throws(SerializationError) {
         switch self {
         case .null:
             try serializer.serializeNil()
@@ -119,7 +123,9 @@ struct CommonJSONValueVisitor: CommonDeserializationVisitor {
     func visit(_ integer: Int128) throws(DeserializationError) -> JSONValue { number(integer) }
     func visit(_ integer: UInt128) throws(DeserializationError) -> JSONValue { number(integer) }
     func visit(_ double: Double) throws(DeserializationError) -> JSONValue { .number(double) }
-    func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> JSONValue { .string(String(copying: buffer)) }
+    func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> JSONValue {
+        .string(String(copying: buffer))
+    }
     func visitString(_ string: String) throws(DeserializationError) -> JSONValue { .string(string) }
     func visitNone() throws(DeserializationError) -> JSONValue { .null }
 

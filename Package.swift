@@ -49,7 +49,8 @@ let package = Package(
         ),
         .testTarget(
             name: "JSONPathTests",
-            dependencies: ["JSONPath", "JSONPathSerialization"] + serializationDependencies + jsonSerializationDependencies,
+            dependencies: ["JSONPath", "JSONPathSerialization"] + serializationDependencies
+                + jsonSerializationDependencies,
             exclude: ["Fixtures"],
             swiftSettings: strictSettings + (serialization ? [.enableExperimentalFeature("Lifetimes")] : [])
         ),
@@ -60,14 +61,17 @@ let package = Package(
 var serializationDependencies: [Target.Dependency] {
     serialization
         ? [
-            .product(name: "Serialization", package: "swift-serialization", condition: .when(traits: ["Serialization"])),
+            .product(name: "Serialization", package: "swift-serialization", condition: .when(traits: ["Serialization"]))
         ]
         : []
 }
 
 var jsonSerializationDependencies: [Target.Dependency] {
     serialization
-        ? [.product(name: "SerializationJSON", package: "swift-serialization", condition: .when(traits: ["Serialization"]))]
+        ? [
+            .product(
+                name: "SerializationJSON", package: "swift-serialization", condition: .when(traits: ["Serialization"]))
+        ]
         : []
 }
 
