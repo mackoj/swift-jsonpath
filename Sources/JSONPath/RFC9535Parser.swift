@@ -3,8 +3,8 @@ struct RFC9535Parser {
     let scalars: [Unicode.Scalar]
     var position = 0
 
-    /// The I-JSON safe integer range required for indices and slice bounds.
-    static let maxSafeInteger = 9_007_199_254_740_991
+    /// The I-JSON safe integer range required for indices and slice bounds. `Int64`: it exceeds a 32-bit `Int`.
+    static let maxSafeInteger: Int64 = 9_007_199_254_740_991
 
     static func parse(_ text: String) throws(JSONPath.ParseError) -> JSONPath.Query {
         var parser = RFC9535Parser(scalars: Array(text.unicodeScalars))
@@ -159,10 +159,11 @@ struct RFC9535Parser {
         }
         while Self.isDigit(current) { position += 1 }
         let text = String(String.UnicodeScalarView(scalars[start..<position]))
-        guard let value = Int(text), abs(value) <= Self.maxSafeInteger else {
+        guard let value = Int64(text), abs(value) <= Self.maxSafeInteger else {
             throw error("Integer \(text) is out of range", at: start)
         }
-        return value
+        // Where `Int` has 32 bits (watchOS on arm64_32), clamping keeps the meaning: no array has that many elements.
+        return Int(clamping: value)
     }
 
     mutating func parseStringLiteral() throws(JSONPath.ParseError) -> String {

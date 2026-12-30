@@ -9,7 +9,7 @@ import Testing
 
     @Test func onlyTheSerializationBridgeImportsSwiftSerialization() {
         let bridge = "Sources/JSONPathSerialization/File.swift"
-        let allowed = "public import JSONPath\npublic import NewCodable"
+        let allowed = "public import JSONPath\npublic import Serialization"
         #expect(Detect.imports(in: scope(allowed, at: bridge)).isEmpty)
         #expect(Detect.imports(in: scope("import Foundation", at: bridge)).map(\.location.line) == [1])
         #expect(Detect.imports(in: scope(allowed)).map(\.location.line) == [1, 2])

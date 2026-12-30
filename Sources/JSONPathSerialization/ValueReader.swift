@@ -1,18 +1,24 @@
 #if Serialization
 internal import JSONPath
-internal import NewCodable
+internal import Serialization
 
-/// A `CommonDecoder` over one `JSONValue`.
-struct ValueReader: CommonDecoder {
-    typealias StructDecoder = ObjectReader
-    typealias DictionaryDecoder = ObjectReader
-    typealias ArrayDecoder = ArrayReader
-    typealias FieldDecoder = KeyReader
+/// A consuming deserializer over one `JSONValue`.
+struct ValueReader: CommonDeserializer, ~Copyable, ~Escapable {
+    typealias StructDeserializer = ObjectReader
+    typealias DictionaryDeserializer = ObjectReader
+    typealias ArrayDeserializer = ArrayReader
+    typealias FieldDeserializer = KeyReader
 
-    var value: JSONValue
-    var codingPath: CodingPath
+    let value: JSONValue
+    let structurePath: StructurePath
 
-    func mismatch(_ expected: String) -> CodingError.Decoding {
+    @_lifetime(immortal)
+    init(value: JSONValue, structurePath: StructurePath = StructurePath([])) {
+        self.value = value
+        self.structurePath = structurePath
+    }
+
+    private func mismatch(_ expected: String) -> DeserializationError {
         let found: String
         switch value {
         case .null: found = "null"
@@ -22,67 +28,42 @@ struct ValueReader: CommonDecoder {
         case .array: found = "an array"
         case .object: found = "an object"
         }
-        return CodingError.typeMismatch(
-            expectedTypeDescription: expected, actualValueDescription: found, at: codingPath)
+        return .typeMismatch(expected: expected, found: found, at: structurePath)
     }
 
-    // MARK: Collections
-
-    mutating func decodeStruct<T: ~Copyable>(
-        _ closure: (inout ObjectReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
+    @_lifetime(immortal)
+    consuming func beginStruct() throws(DeserializationError) -> ObjectReader {
         guard case .object(let members) = value else { throw mismatch("an object") }
-        var reader = ObjectReader(members: members, codingPath: codingPath)
-        return try closure(&reader)
+        return ObjectReader(members: members, structurePath: structurePath)
     }
 
-    mutating func decodeDictionary<T: ~Copyable>(
-        _ closure: (inout ObjectReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
-        try decodeStruct(closure)
+    @_lifetime(immortal)
+    consuming func beginDictionary() throws(DeserializationError) -> ObjectReader {
+        try beginStruct()
     }
 
-    mutating func decodeArray<T: ~Copyable>(
-        _ closure: (inout ArrayReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
-        guard case .array(let elements) = value else { throw mismatch("an array") }
-        var reader = ArrayReader(elements: elements, codingPath: codingPath)
-        return try closure(&reader)
-    }
-
-    mutating func decodeEnumCase<T: ~Copyable>(
-        _ caseDecoder: (inout KeyReader) throws(CodingError.Decoding) -> Void,
-        associatedValues valueDecoder: (inout ObjectReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
+    @_lifetime(immortal)
+    consuming func beginEnumCase() throws(DeserializationError) -> ObjectReader {
         switch value {
         case .string(let name):
-            var field = KeyReader(key: name)
-            try caseDecoder(&field)
-            var values = ObjectReader(members: [:], codingPath: codingPath.appending(name))
-            return try valueDecoder(&values)
-        case .object(let members) where members.count == 1:
-            let name = members.keys[0]
-            var field = KeyReader(key: name)
-            try caseDecoder(&field)
-            switch members.values[0] {
-            case .object(let associated):
-                var values = ObjectReader(members: associated, codingPath: codingPath.appending(name))
-                return try valueDecoder(&values)
-            case .null:
-                var values = ObjectReader(members: [:], codingPath: codingPath.appending(name))
-                return try valueDecoder(&values)
-            default:
-                throw ValueReader(value: members.values[0], codingPath: codingPath.appending(name))
-                    .mismatch("an object of associated values")
-            }
+            return ObjectReader(
+                members: [name: .object([:])],
+                structurePath: structurePath
+            )
+        case .object(let members):
+            return ObjectReader(members: members, structurePath: structurePath)
         default:
-            throw mismatch("an enum case: its name, or an object from its name to its associated values")
+            throw mismatch("an enum case object or string")
         }
     }
 
-    // MARK: Scalars
+    @_lifetime(immortal)
+    consuming func beginArray() throws(DeserializationError) -> ArrayReader {
+        guard case .array(let elements) = value else { throw mismatch("an array") }
+        return ArrayReader(elements: elements, structurePath: structurePath)
+    }
 
-    private func integer<I: FixedWidthInteger>(_ type: I.Type) throws(CodingError.Decoding) -> I {
+    private func integer<I: FixedWidthInteger>(_ type: I.Type) throws(DeserializationError) -> I {
         let exact: I?
         switch value {
         case .integer(let integer): exact = I(exactly: integer)
@@ -90,59 +71,66 @@ struct ValueReader: CommonDecoder {
         default: throw mismatch("\(I.self)")
         }
         guard let exact else {
-            throw CodingError.dataCorrupted(at: codingPath, debugDescription: "\(value) does not fit in \(I.self).")
+            throw .dataCorrupted(at: structurePath, message: "The number does not fit in \(I.self).")
         }
         return exact
     }
 
-    func decode(_: Bool.Type) throws(CodingError.Decoding) -> Bool {
+    consuming func deserialize(_: Bool.Type) throws(DeserializationError) -> Bool {
         guard case .bool(let bool) = value else { throw mismatch("Bool") }
         return bool
     }
 
-    func decode(_ hint: Int.Type) throws(CodingError.Decoding) -> Int { try integer(hint) }
-    func decode(_ hint: Int8.Type) throws(CodingError.Decoding) -> Int8 { try integer(hint) }
-    func decode(_ hint: Int16.Type) throws(CodingError.Decoding) -> Int16 { try integer(hint) }
-    func decode(_ hint: Int32.Type) throws(CodingError.Decoding) -> Int32 { try integer(hint) }
-    func decode(_ hint: Int64.Type) throws(CodingError.Decoding) -> Int64 { try integer(hint) }
-    func decode(_ hint: Int128.Type) throws(CodingError.Decoding) -> Int128 { try integer(hint) }
-    func decode(_ hint: UInt.Type) throws(CodingError.Decoding) -> UInt { try integer(hint) }
-    func decode(_ hint: UInt8.Type) throws(CodingError.Decoding) -> UInt8 { try integer(hint) }
-    func decode(_ hint: UInt16.Type) throws(CodingError.Decoding) -> UInt16 { try integer(hint) }
-    func decode(_ hint: UInt32.Type) throws(CodingError.Decoding) -> UInt32 { try integer(hint) }
-    func decode(_ hint: UInt64.Type) throws(CodingError.Decoding) -> UInt64 { try integer(hint) }
-    func decode(_ hint: UInt128.Type) throws(CodingError.Decoding) -> UInt128 { try integer(hint) }
+    consuming func deserialize(_ type: Int.Type) throws(DeserializationError) -> Int { try integer(type) }
+    consuming func deserialize(_ type: Int8.Type) throws(DeserializationError) -> Int8 { try integer(type) }
+    consuming func deserialize(_ type: Int16.Type) throws(DeserializationError) -> Int16 { try integer(type) }
+    consuming func deserialize(_ type: Int32.Type) throws(DeserializationError) -> Int32 { try integer(type) }
+    consuming func deserialize(_ type: Int64.Type) throws(DeserializationError) -> Int64 { try integer(type) }
+    consuming func deserialize(_ type: Int128.Type) throws(DeserializationError) -> Int128 { try integer(type) }
+    consuming func deserialize(_ type: UInt.Type) throws(DeserializationError) -> UInt { try integer(type) }
+    consuming func deserialize(_ type: UInt8.Type) throws(DeserializationError) -> UInt8 { try integer(type) }
+    consuming func deserialize(_ type: UInt16.Type) throws(DeserializationError) -> UInt16 { try integer(type) }
+    consuming func deserialize(_ type: UInt32.Type) throws(DeserializationError) -> UInt32 { try integer(type) }
+    consuming func deserialize(_ type: UInt64.Type) throws(DeserializationError) -> UInt64 { try integer(type) }
+    consuming func deserialize(_ type: UInt128.Type) throws(DeserializationError) -> UInt128 { try integer(type) }
 
-    func decode(_ hint: Float.Type) throws(CodingError.Decoding) -> Float { Float(try decode(Double.self)) }
+    consuming func deserialize(_ type: Float.Type) throws(DeserializationError) -> Float {
+        Float(try deserialize(Double.self))
+    }
 
-    func decode(_ hint: Double.Type) throws(CodingError.Decoding) -> Double {
+    consuming func deserialize(_ type: Float16.Type) throws(DeserializationError) -> Float16 {
+        Float16(try deserialize(Double.self))
+    }
+
+    consuming func deserialize(_ type: Double.Type) throws(DeserializationError) -> Double {
         guard let number = value.doubleValue else { throw mismatch("Double") }
         return number
     }
 
-    func decode(_: String.Type) throws(CodingError.Decoding) -> String {
+    consuming func deserialize(_: String.Type) throws(DeserializationError) -> String {
         guard case .string(let string) = value else { throw mismatch("String") }
         return string
     }
 
-    func decodeString<V: DecodingStringVisitor & ~Copyable>(
+    @_lifetime(copy self)
+    consuming func deserializeString<V: DeserializationStringVisitor & ~Copyable>(
         _ visitor: borrowing V
-    ) throws(CodingError.Decoding) -> V.DecodedValue {
-        try visitor.visitString(try decode(String.self))
+    ) throws(DeserializationError) -> V.DeserializedValue {
+        try visitor.visitString(deserialize(String.self))
     }
 
-    func decodeNil() throws(CodingError.Decoding) -> Bool { value.isNull }
-
-    mutating func decodeOptional(
-        _ closure: (inout ValueReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        guard !value.isNull else { return }
-        try closure(&self)
+    mutating func deserializeNil() throws(DeserializationError) -> Bool {
+        value.isNull
     }
 
-    var supportsDecodeAny: Bool { true }
+    consuming func skip() throws(DeserializationError) {}
 
-    mutating func decodeAny<V: CommonDecodingVisitor>(_ visitor: V) throws(CodingError.Decoding) -> V.DecodedValue {
+    var supportsDeserializeAny: Bool { true }
+
+    @_lifetime(copy self)
+    consuming func deserializeAny<V: CommonDeserializationVisitor>(
+        _ visitor: V
+    ) throws(DeserializationError) -> V.DeserializedValue {
         switch value {
         case .null: return try visitor.visitNone()
         case .bool(let bool): return try visitor.visit(bool)
@@ -150,148 +138,127 @@ struct ValueReader: CommonDecoder {
         case .number(let number): return try visitor.visit(number)
         case .string(let string): return try visitor.visitString(string)
         case .array:
-            return try decodeArray { reader throws(CodingError.Decoding) in try visitor.visit(decoder: &reader) }
+            var reader = try beginArray()
+            let result = try visitor.visit(deserializer: &reader)
+            try reader.finish()
+            return result
         case .object:
-            return try decodeStruct { reader throws(CodingError.Decoding) in try visitor.visit(decoder: &reader) }
-        }
-    }
-
-    /// A `Decodable` type that is not `CommonDecodable`, through ``JSONValueDecoder``.
-    @_disfavoredOverload
-    func decode<D: Decodable>(_: D.Type) throws(CodingError.Decoding) -> D {
-        do {
-            return try JSONValueDecoder().decode(D.self, from: value)
-        } catch {
-            throw CodingError.dataCorrupted(at: codingPath, debugDescription: "\(error)")
+            var reader = try beginDictionary()
+            let result = try visitor.visit(deserializer: &reader)
+            try reader.finish()
+            return result
         }
     }
 }
 
-/// The name of a member or of an enum case.
-struct KeyReader: CommonFieldDecoder {
+/// The name of an object member or enum case.
+struct KeyReader: CommonFieldDeserializer, ~Escapable {
     let key: String
 
-    func decode<T: DecodingField>(_: T.Type) throws(CodingError.Decoding) -> T {
+    @_lifetime(immortal)
+    init(key: String) {
+        self.key = key
+    }
+
+    func deserialize<T: DeserializationField>(_: T.Type) throws(DeserializationError) -> T {
         try T.field(for: key)
     }
 
-    func matches(_ field: some DecodingField) -> Bool {
+    func matches(_ field: some DeserializationField) -> Bool {
         field.matches(key.utf8Span)
     }
-
-    func matches(_ key: StaticString) -> Bool {
-        key.description == self.key
-    }
 }
 
-/// The members of an object, read in document order.
-struct ObjectReader: CommonStructDecoder, CommonDictionaryDecoder {
-    typealias FieldDecoder = KeyReader
-    typealias ValueDecoder = ValueReader
-    typealias KeyDecoder = ValueReader
+/// Object members in document order.
+struct ObjectReader: CommonStructDeserializer, CommonDictionaryDeserializer, ~Copyable, ~Escapable {
+    typealias FieldDeserializer = KeyReader
+    typealias ValueDeserializer = ValueReader
+    typealias KeyDeserializer = ValueReader
 
     private let members: OrderedDictionary<String, JSONValue>
-    let codingPath: CodingPath
+    let structurePath: StructurePath
     private var index = 0
+    private var hasPendingValue = false
 
-    init(members: OrderedDictionary<String, JSONValue>, codingPath: CodingPath) {
+    @_lifetime(immortal)
+    init(members: OrderedDictionary<String, JSONValue>, structurePath: StructurePath) {
         self.members = members
-        self.codingPath = codingPath
+        self.structurePath = structurePath
     }
 
-    var sizeHint: Int? { members.count }
+    var capacityHint: Int? { members.count }
 
-    private func value(_ index: Int) -> ValueReader {
-        ValueReader(value: members.values[index], codingPath: codingPath.appending(members.keys[index]))
+    @_lifetime(immortal)
+    mutating func nextField() throws(DeserializationError) -> KeyReader? {
+        guard index < members.count else { return nil }
+        hasPendingValue = true
+        return KeyReader(key: members.keys[index])
     }
 
-    mutating func decodeExpectedOrderField(
-        required: Bool, matchingClosure: (UTF8Span) -> Bool,
-        andValue valueDecoderClosure: (inout ValueReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) -> Bool {
-        guard index < members.count else { return !required }
-        let key = members.keys[index]
-        guard matchingClosure(key.utf8Span) else { return !required }
-        var reader = value(index)
-        try valueDecoderClosure(&reader)
-        index += 1
-        return true
+    mutating func nextKey() throws(DeserializationError) -> String? {
+        guard index < members.count else { return nil }
+        hasPendingValue = true
+        return members.keys[index]
     }
 
-    mutating func decodeEachField(
-        _ fieldDecoderClosure: (inout KeyReader) throws(CodingError.Decoding) -> Void,
-        andValue valueDecoderClosure: (inout ValueReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        while index < members.count {
-            var field = KeyReader(key: members.keys[index])
-            try fieldDecoderClosure(&field)
-            var reader = value(index)
-            try valueDecoderClosure(&reader)
-            index += 1
+    @_lifetime(immortal)
+    mutating func nextKeyDeserializer() throws(DeserializationError) -> ValueReader? {
+        guard let key = try nextKey() else { return nil }
+        return ValueReader(value: .string(key), structurePath: structurePath.appending(key))
+    }
+
+    @_lifetime(immortal)
+    mutating func nextValue() throws(DeserializationError) -> ValueReader {
+        guard hasPendingValue else {
+            throw .dataCorrupted(at: structurePath, message: "A value was requested without first reading its key.")
         }
-    }
-
-    mutating func decodeEachKeyAndValue(
-        _ closure: (String, inout ValueReader) throws(CodingError.Decoding) -> Bool
-    ) throws(CodingError.Decoding) {
-        while index < members.count {
-            var reader = value(index)
-            let stop = try closure(members.keys[index], &reader)
-            index += 1
-            if stop { return }
-        }
-    }
-
-    mutating func decodeEachKey(
-        _ keyDecodingClosure: (inout ValueReader) throws(CodingError.Decoding) -> Void,
-        andValue valueDecoderClosure: (inout ValueReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        while try decodeKey(keyDecodingClosure, andValue: valueDecoderClosure) {}
-    }
-
-    mutating func decodeKey(
-        _ keyDecodingClosure: (inout ValueReader) throws(CodingError.Decoding) -> Void,
-        andValue valueDecoderClosure: (inout ValueReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) -> Bool {
-        guard index < members.count else { return false }
+        hasPendingValue = false
         let key = members.keys[index]
-        var keyReader = ValueReader(value: .string(key), codingPath: codingPath.appending(key))
-        try keyDecodingClosure(&keyReader)
-        var reader = value(index)
-        try valueDecoderClosure(&reader)
+        let value = members.values[index]
         index += 1
-        return true
+        return ValueReader(value: value, structurePath: structurePath.appending(key))
     }
+
+    @_lifetime(immortal)
+    mutating func expectField(
+        required: Bool, matchingClosure: (UTF8Span) -> Bool
+    ) throws(DeserializationError) -> ValueReader? {
+        guard index < members.count, matchingClosure(members.keys[index].utf8Span) else {
+            if required {
+                throw .dataCorrupted(at: structurePath, message: "A required field is missing.")
+            }
+            return nil
+        }
+        hasPendingValue = true
+        return try nextValue()
+    }
+
+    consuming func finish() throws(DeserializationError) {}
 }
 
-/// The elements of an array, read in order.
-struct ArrayReader: CommonArrayDecoder {
-    typealias ElementDecoder = ValueReader
+/// Array elements in document order.
+struct ArrayReader: CommonArrayDeserializer, ~Copyable, ~Escapable {
+    typealias ElementDeserializer = ValueReader
 
     private let elements: [JSONValue]
-    let codingPath: CodingPath
+    let structurePath: StructurePath
     private var index = 0
 
-    init(elements: [JSONValue], codingPath: CodingPath) {
+    @_lifetime(immortal)
+    init(elements: [JSONValue], structurePath: StructurePath) {
         self.elements = elements
-        self.codingPath = codingPath
+        self.structurePath = structurePath
     }
 
-    var sizeHint: Int? { elements.count }
+    var capacityHint: Int? { elements.count }
 
-    mutating func decodeNext<T: ~Copyable>(
-        _ closure: (inout ValueReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T? {
+    @_lifetime(immortal)
+    mutating func nextElement() throws(DeserializationError) -> ValueReader? {
         guard index < elements.count else { return nil }
-        var reader = ValueReader(value: elements[index], codingPath: codingPath.appending(index: index))
-        index += 1
-        return try closure(&reader)
+        defer { index += 1 }
+        return ValueReader(value: elements[index], structurePath: structurePath.appending(index: index))
     }
 
-    mutating func decodeEachElement(
-        _ closure: (inout ValueReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        while try decodeNext(closure) != nil {}
-    }
+    consuming func finish() throws(DeserializationError) {}
 }
 #endif

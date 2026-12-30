@@ -12,7 +12,7 @@ enum Detect {
     }
 
     static let serializationBridge = "/Sources/JSONPathSerialization"
-    static let serializationBridgeImports: Set<String> = ["JSONPath", "NewCodable"]
+    static let serializationBridgeImports: Set<String> = ["JSONPath", "Serialization"]
 
     /// Free functions that write to standard output or read standard input.
     static let consoleFunctions: Set<String> = ["print", "debugPrint", "dump", "readLine"]

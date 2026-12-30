@@ -1,12 +1,12 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 // The `Serialization` trait builds `JSONPathSerialization`, which bridges `JSONValue` and swift-serialization
 // (https://github.com/swiftlang/swift-serialization), the successor to Codable: an experiment, off by default.
 // swift-serialization needs Swift 6.4 and OS 27, and a manifest cannot see which traits are on, so
 // `SWIFT_SERIALIZATION=1` declares the dependency, raises the floor to 27 and turns the trait on:
-// `SWIFT_SERIALIZATION=1 swift test`. Without it the dependency is not declared at all: Swift 6.2's SwiftPM would
-// fetch a dependency that only a disabled trait uses.
+// `SWIFT_SERIALIZATION=1 swift test`. SwiftPM doesn't expose enabled traits to the manifest, so this also keeps the
+// optional dependency out of default package resolution.
 let serialization = Context.environment["SWIFT_SERIALIZATION"] == "1"
 
 let package = Package(
@@ -24,7 +24,7 @@ let package = Package(
         // JSONPath (RFC 9535 and Jayway dialects), an order-preserving JSON value / parser,
         // Codable bridging, JSON Pointer and mutations. Pure Swift: no Foundation.
         .library(name: "JSONPath", targets: ["JSONPath"]),
-        // `JSONValue` for swift-serialization's `CommonEncodable` and `CommonDecodable`. Empty without the trait.
+        // `JSONValue` for swift-serialization's `CommonSerializable` and `CommonDeserializable`. Empty without the trait.
         .library(name: "JSONPathSerialization", targets: ["JSONPathSerialization"]),
     ],
     traits: [
@@ -36,38 +36,42 @@ let package = Package(
         .default(enabledTraits: serialization ? ["Serialization"] : []),
     ],
     dependencies: serialization
-        ? [.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.0.1"))] : [],
+        ? [.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.1.0"))] : [],
     targets: [
         .target(
             name: "JSONPath",
-            swiftSettings: strictSettings,
-            linkerSettings: [
-                // `rounded()` / `squareRoot()` come from libm, which Foundation would otherwise pull in.
-                .linkedLibrary("m", .when(platforms: [.linux, .android]))
-            ]
+            swiftSettings: strictSettings
         ),
         .target(
             name: "JSONPathSerialization",
-            dependencies: ["JSONPath"] + newCodable,
-            swiftSettings: strictSettings
+            dependencies: ["JSONPath"] + serializationDependencies,
+            swiftSettings: strictSettings + (serialization ? [.enableExperimentalFeature("Lifetimes")] : [])
         ),
         .testTarget(
             name: "JSONPathTests",
-            dependencies: ["JSONPath", "JSONPathSerialization"] + newCodable,
+            dependencies: ["JSONPath", "JSONPathSerialization"] + serializationDependencies + jsonSerializationDependencies,
             exclude: ["Fixtures"],
-            swiftSettings: strictSettings
+            swiftSettings: strictSettings + (serialization ? [.enableExperimentalFeature("Lifetimes")] : [])
         ),
     ],
     swiftLanguageModes: [.v6]
 )
 
-var newCodable: [Target.Dependency] {
+var serializationDependencies: [Target.Dependency] {
     serialization
-        ? [.product(name: "NewCodable", package: "swift-serialization", condition: .when(traits: ["Serialization"]))]
+        ? [
+            .product(name: "Serialization", package: "swift-serialization", condition: .when(traits: ["Serialization"])),
+        ]
         : []
 }
 
-// Swift 6.2 is the floor: `strictMemorySafety()` (SE-0458) and `treatAllWarnings(as:)` (SE-0480) need it.
+var jsonSerializationDependencies: [Target.Dependency] {
+    serialization
+        ? [.product(name: "SerializationJSON", package: "swift-serialization", condition: .when(traits: ["Serialization"]))]
+        : []
+}
+
+// Swift 6.4 is the floor; `strictMemorySafety()` (SE-0458) and `treatAllWarnings(as:)` (SE-0480) need 6.2 or later.
 var strictSettings: [SwiftSetting] {
     [
         .strictMemorySafety(),

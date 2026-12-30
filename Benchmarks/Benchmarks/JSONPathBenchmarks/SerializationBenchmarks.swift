@@ -2,17 +2,20 @@
 import Benchmark
 import JSONPath
 import JSONPathSerialization
-import NewCodable
+import Serialization
+import SerializationJSON
 
-/// `Book` for swift-serialization: the same fields, conformances from `@CommonCodable` instead of Codable.
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 struct CommonBook {
-    @CommonCodable
+    @CommonSerializable
+    @CommonDeserializable
     struct Review {
         var stars: Int
         var by: String
         var tags: [String?]?
     }
+
     var category: String
     var author: String
     var title: String
@@ -22,51 +25,43 @@ struct CommonBook {
     var reviews: [Review]
 }
 
-/// The store, typed, both ways: from JSON text straight to Swift values.
-struct Store: Codable {
-    struct Shelves: Codable { var book: [Book] }
-    var store: Shelves
+@CommonSerializable
+@CommonDeserializable
+struct CommonBicycle {
+    var color: String
+    var price: Double
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 struct CommonStore {
-    @CommonCodable
-    struct Shelves { var book: [CommonBook] }
-    var store: Shelves
+    @CommonSerializable
+    @CommonDeserializable
+    struct Contents {
+        var book: [CommonBook]
+        var bicycle: CommonBicycle
+    }
+
+    var store: Contents
+    var expensive: Int
 }
 
-/// The Codable benchmarks again through swift-serialization, and `JSONValue` read and written by swift-serialization's
-/// JSON coders against the package's own parser and printer.
 func serializationBenchmarks(books: [JSONValue]) {
-    // Between typed values and `JSONValue`: the bridges alone.
-    Benchmark("Common: decode books, large") { _ in
-        blackHole(try CommonJSONValueDecoder().decode(CommonBook.self, from: books))
-    }
-    let decoded = try! CommonJSONValueDecoder().decode(CommonBook.self, from: books)
-    Benchmark("Common: encode books, large") { _ in
-        for book in decoded { blackHole(try CommonJSONValueEncoder().encode(book)) }
+    let valueDecoder = CommonJSONValueDecoder()
+    Benchmark("Decode books from JSONValue (swift-serialization)") { _ in
+        blackHole(try valueDecoder.decode(CommonBook.self, from: books))
     }
 
-    // JSON text to and from `JSONValue`.
-    Benchmark("NewJSONDecoder: parse JSON from a span, large") { benchmark in
-        let bytes = Array(Fixtures.largeText.utf8)
-        benchmark.startMeasurement()
-        blackHole(try NewJSONDecoder().decode(JSONValue.self, from: bytes.span.bytes))
-    }
-    Benchmark("NewJSONEncoder: print JSON, large") { _ in
-        blackHole(try NewJSONEncoder().encode(Fixtures.large) { $0.byteCount })
+    let decoded = try! valueDecoder.decode(CommonBook.self, from: books)
+    let valueEncoder = CommonJSONValueEncoder()
+    Benchmark("Encode books to JSONValue (swift-serialization)") { _ in
+        blackHole(try valueEncoder.encode(decoded))
     }
 
-    // JSON text to typed values: through `JSONValue`, or straight from the bytes.
-    Benchmark("Decode store from text, large") { benchmark in
-        let bytes = Array(Fixtures.largeText.utf8)
+    let bytes = Array(Fixtures.largeText.utf8)
+    Benchmark("Decode store from text (swift-serialization)") { benchmark in
         benchmark.startMeasurement()
-        blackHole(try JSONValueDecoder().decode(Store.self, from: JSONValue(parsing: bytes.span)))
-    }
-    Benchmark("NewJSONDecoder: decode store from text, large") { benchmark in
-        let bytes = Array(Fixtures.largeText.utf8)
-        benchmark.startMeasurement()
-        blackHole(try NewJSONDecoder().decode(CommonStore.self, from: bytes.span.bytes))
+        blackHole(try JSONDeserializer().deserialize(CommonStore.self, from: bytes.span.bytes))
     }
 }
 #endif

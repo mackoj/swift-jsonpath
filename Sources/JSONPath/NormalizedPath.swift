@@ -1,7 +1,7 @@
 /// The location of a node within a JSON value, e.g. `$['store']['book'][0]`.
 ///
 /// Rendered in the RFC 9535 "Normalized Path" form (§2.7), which Jayway JsonPath also uses.
-public struct NormalizedPath: Hashable, Sendable, Comparable, CustomStringConvertible, ExpressibleByArrayLiteral {
+public struct NormalizedPath: Hashable, Sendable, CustomStringConvertible, ExpressibleByArrayLiteral {
     public enum Element: Hashable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral,
         ExpressibleByIntegerLiteral
     {
@@ -47,7 +47,7 @@ public struct NormalizedPath: Hashable, Sendable, Comparable, CustomStringConver
             })
     }
 
-    public func appending(_ element: Element) -> NormalizedPath {
+    func appending(_ element: Element) -> NormalizedPath {
         var elements: [Element] = []
         elements.reserveCapacity(self.elements.count + 1)  // one allocation, not one for `[element]` and one for `+`
         elements.append(contentsOf: self.elements)
@@ -56,13 +56,13 @@ public struct NormalizedPath: Hashable, Sendable, Comparable, CustomStringConver
     }
 
     /// The parent location, or `nil` for the root.
-    public var parent: NormalizedPath? {
+    var parent: NormalizedPath? {
         elements.isEmpty ? nil : NormalizedPath(Array(elements.dropLast()))
     }
 
-    /// Orders paths so that, within the same container, later array indices come first –
-    /// the order in which removals can be applied without invalidating the remaining paths.
-    public static func < (lhs: NormalizedPath, rhs: NormalizedPath) -> Bool {
+    /// Whether `lhs` comes before `rhs` when paths are ordered by array index and member name, the shorter first.
+    /// Mutations apply their changes in the reverse of this order, so a removal never invalidates a later path.
+    static func removalOrder(_ lhs: NormalizedPath, _ rhs: NormalizedPath) -> Bool {
         for (l, r) in zip(lhs.elements, rhs.elements) {
             switch (l, r) {
             case (.index(let a), .index(let b)) where a != b: return a < b

@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 // swift-jsonpath's mechanical rules (CODING_STANDARDS.md, CONSTRAINTS.md) as tests, written with swift-llm-check.

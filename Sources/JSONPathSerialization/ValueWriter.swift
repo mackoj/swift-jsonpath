@@ -1,173 +1,280 @@
 #if Serialization
 internal import JSONPath
-internal import NewCodable
+internal import Serialization
 
-/// A `CommonEncoder` that builds one `JSONValue`; a value that encodes nothing is an empty object, as with
-/// ``JSONValueEncoder``.
-struct ValueWriter: CommonEncoder {
-    typealias ArrayEncoder = ArrayWriter
-    typealias DictionaryEncoder = ObjectWriter
-    typealias StructEncoder = ObjectWriter
+/// A consuming serializer that builds one `JSONValue`.
+struct ValueWriter: CommonSerializer {
+    typealias ArraySerializer = ArrayWriter
+    typealias DictionarySerializer = ObjectWriter
+    typealias StructSerializer = ObjectWriter
+    typealias BytesSerializer = BytesWriter
 
-    var value: JSONValue = .object([:])
-    let codingPath: CodingPath
+    let output: ValueOutput
+    let structurePath: StructurePath
 
-    init(codingPath: CodingPath) {
-        self.codingPath = codingPath
+    init(output: ValueOutput, structurePath: StructurePath = StructurePath([])) {
+        self.output = output
+        self.structurePath = structurePath
     }
 
-    /// An integer that fits in `Int` is ``JSONValue/integer(_:)``, a larger one ``JSONValue/number(_:)``.
-    private mutating func set(_ integer: some FixedWidthInteger) {
-        value = Int(exactly: integer).map(JSONValue.integer) ?? .number(Double(integer))
+    consuming func serializeNil() throws(SerializationError) { output.write(.null) }
+    consuming func serialize(_ bool: Bool) throws(SerializationError) { output.write(.bool(bool)) }
+
+    consuming func serialize(_ value: Int) throws(SerializationError) { output.write(.integer(value)) }
+    consuming func serialize(_ value: Int8) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: Int16) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: Int32) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: Int64) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: Int128) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: UInt) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: UInt8) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: UInt16) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: UInt32) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: UInt64) throws(SerializationError) { writeInteger(value) }
+    consuming func serialize(_ value: UInt128) throws(SerializationError) { writeInteger(value) }
+
+    private func writeInteger(_ value: some FixedWidthInteger) {
+        output.write(Int(exactly: value).map(JSONValue.integer) ?? .number(Double(value)))
     }
 
-    mutating func encodeNil() throws(CodingError.Encoding) { value = .null }
-    mutating func encode(_ bool: Bool) throws(CodingError.Encoding) { value = .bool(bool) }
-    mutating func encode(_ value: Int) throws(CodingError.Encoding) { self.value = .integer(value) }
-    mutating func encode(_ value: Int8) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: Int16) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: Int32) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: Int64) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: Int128) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: UInt) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: UInt8) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: UInt16) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: UInt32) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: UInt64) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: UInt128) throws(CodingError.Encoding) { set(value) }
-    mutating func encode(_ value: Float) throws(CodingError.Encoding) { try encode(Double(value)) }
+    consuming func serialize(_ value: Float) throws(SerializationError) {
+        try serialize(Double(value))
+    }
 
-    mutating func encode(_ value: Double) throws(CodingError.Encoding) {
+    consuming func serialize(_ value: Float16) throws(SerializationError) {
+        try serialize(Double(value))
+    }
+
+    consuming func serialize(_ value: Double) throws(SerializationError) {
         guard value.isFinite else {
-            throw CodingError.invalidEncodedValue(
-                valueDescription: "\(value)", at: codingPath, debugDescription: "\(value) is not valid JSON.")
+            throw .invalidValue("non-finite number", at: structurePath)
         }
-        self.value = .number(value)
+        output.write(.number(value))
     }
 
-    mutating func encodeString(_ string: String) throws(CodingError.Encoding) { value = .string(string) }
-    mutating func encodeString(_ span: UTF8Span) throws(CodingError.Encoding) { value = .string(String(copying: span)) }
-
-    /// Bytes as an array of numbers, as the default `encodeBytes(_:count:)` writes them.
-    mutating func encodeBytes(_ span: RawSpan) throws(CodingError.Encoding) {
-        // Every byte of the span is initialized, and a byte has no alignment to respect.
-        value = .array(span.withUnsafeBytes { buffer in unsafe buffer.map { .integer(Int($0)) } })
+    consuming func serialize(_ string: String) throws(SerializationError) {
+        output.write(.string(string))
     }
 
-    mutating func encodeStructFields(
-        count: Int?, _ closure: (inout ObjectWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var writer = ObjectWriter(capacity: count, codingPath: codingPath)
-        try closure(&writer)
-        value = .object(keys: writer.keys, values: writer.values)
+    consuming func serializeString(_ span: UTF8Span) throws(SerializationError) {
+        output.write(.string(String(copying: span)))
     }
 
-    mutating func encodeDictionary(
-        elementCount: Int?, _ closure: (inout ObjectWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        try encodeStructFields(count: elementCount, closure)
+    consuming func beginStruct(fieldCount: Int?) throws(SerializationError) -> ObjectWriter {
+        ObjectWriter(output: output, structurePath: structurePath, capacity: fieldCount)
     }
 
-    mutating func encodeArray(
-        elementCount: Int?, _ closure: (inout ArrayWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var writer = ArrayWriter(capacity: elementCount, codingPath: codingPath)
-        try closure(&writer)
-        value = .array(writer.elements)
+    consuming func beginDictionary(pairCount: Int?) throws(SerializationError) -> ObjectWriter {
+        ObjectWriter(output: output, structurePath: structurePath, capacity: pairCount)
     }
 
-    mutating func encodeEnumCase(_ name: UTF8Span) throws(CodingError.Encoding) {
-        value = .object(keys: [String(copying: name)], values: [.object([:])])
+    consuming func beginArray(elementCount: Int?) throws(SerializationError) -> ArrayWriter {
+        ArrayWriter(output: output, structurePath: structurePath, capacity: elementCount)
     }
 
-    mutating func encodeEnumCase(
-        _ name: UTF8Span, associatedValueCount: Int,
-        _ associatedValueClosure: (inout ObjectWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
+    consuming func beginBytes(byteCount: Int?) throws(SerializationError) -> BytesWriter {
+        BytesWriter(output: output)
+    }
+
+    consuming func serializeEnumCase(_ field: some SerializationField) throws(SerializationError) {
+        try field.withUTF8Span { name throws(SerializationError) in
+            let key = String(copying: name)
+            output.write(.object(keys: [key], values: [.object([:])]))
+        }
+    }
+
+    consuming func serializeEnumCase(_ name: UTF8Span) throws(SerializationError) {
+        let name = String(copying: name)
+        output.write(.object(keys: [name], values: [.object([:])]))
+    }
+
+    consuming func beginEnumCase(
+        _ field: some SerializationField, associatedValueCount: Int
+    ) throws(SerializationError) -> ObjectWriter {
+        try field.withUTF8Span { name throws(SerializationError) in
+            let key = String(copying: name)
+            let caseOutput = ValueOutput { associatedValues in
+                output.write(.object(keys: [key], values: [associatedValues]))
+            }
+            return ObjectWriter(
+                output: caseOutput,
+                structurePath: structurePath.appending(key),
+                capacity: associatedValueCount
+            )
+        }
+    }
+
+    consuming func beginEnumCase(
+        _ name: UTF8Span, associatedValueCount: Int
+    ) throws(SerializationError) -> ObjectWriter {
         let key = String(copying: name)
-        var values = ValueWriter(codingPath: codingPath.appending(key))
-        try values.encodeStructFields(count: associatedValueCount, associatedValueClosure)
-        value = .object(keys: [key], values: [values.value])
+        let caseOutput = ValueOutput { associatedValues in
+            output.write(.object(keys: [key], values: [associatedValues]))
+        }
+        return ObjectWriter(
+            output: caseOutput,
+            structurePath: structurePath.appending(key),
+            capacity: associatedValueCount
+        )
     }
 
-    /// An `Encodable` type that is not `CommonEncodable`, through ``JSONValueEncoder``.
     @_disfavoredOverload
-    mutating func encode(_ value: some Encodable) throws(CodingError.Encoding) {
+    consuming func serialize(_ value: some Encodable) throws(SerializationError) {
         do {
-            self.value = try JSONValueEncoder().encode(value)
+            output.write(try JSONValueEncoder().encode(value))
         } catch {
-            throw CodingError.invalidEncodedValue(
-                valueDescription: "\(value)", at: codingPath, debugDescription: "\(error)")
+            throw .invalidValue("Encodable value", at: structurePath, message: "\(error)")
         }
     }
 }
 
-/// The members of an object, in the order they are encoded; a repeated key keeps its first place and its last value.
-/// Arrays rather than an `OrderedDictionary`, whose generic code would not be specialized here.
-struct ObjectWriter: CommonStructEncoder, CommonDictionaryEncoder {
-    typealias KeyEncoder = ValueWriter
-    typealias ValueEncoder = ValueWriter
+/// Holds a produced value and notifies its parent when it is complete.
+final class ValueOutput {
+    private(set) var value: JSONValue?
+    private let onWrite: ((JSONValue) -> Void)?
 
+    init(onWrite: ((JSONValue) -> Void)? = nil) {
+        self.onWrite = onWrite
+    }
+
+    func write(_ value: JSONValue) {
+        self.value = value
+        onWrite?(value)
+    }
+}
+
+/// Object fields collected in their encoded order.
+final class ObjectFields {
     private(set) var keys: [String] = []
     private(set) var values: [JSONValue] = []
-    let codingPath: CodingPath
+    var pendingKey: String?
+    var hasInvalidKey = false
 
-    init(capacity: Int?, codingPath: CodingPath) {
-        self.codingPath = codingPath
+    init(capacity: Int?) {
         keys.reserveCapacity(capacity ?? 0)
         values.reserveCapacity(capacity ?? 0)
     }
 
-    mutating func encode(
-        key: UTF8Span, valueEncoder: (inout ValueWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        let key = String(copying: key)
-        var writer = ValueWriter(codingPath: codingPath.appending(key))
-        try valueEncoder(&writer)
-        keys.append(key)
-        values.append(writer.value)
-    }
-
-    mutating func encodeKey(
-        keyEncoder: (inout ValueWriter) throws(CodingError.Encoding) -> Void,
-        valueEncoder: (inout ValueWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var keyWriter = ValueWriter(codingPath: codingPath)
-        try keyEncoder(&keyWriter)
-        let key: String
-        switch keyWriter.value {
-        case .string(let string): key = string
-        case .integer(let integer): key = String(integer)
-        default:
-            throw CodingError.invalidEncodedValue(
-                valueDescription: "\(keyWriter.value)", at: codingPath,
-                debugDescription: "A JSON object key must be a string.")
+    func append(key: String, value: JSONValue) {
+        if let index = keys.firstIndex(of: key) {
+            values[index] = value
+        } else {
+            keys.append(key)
+            values.append(value)
         }
-        var writer = ValueWriter(codingPath: codingPath.appending(key))
-        try valueEncoder(&writer)
-        keys.append(key)
-        values.append(writer.value)
     }
 }
 
-/// The elements of an array, in the order they are encoded.
-struct ArrayWriter: CommonArrayEncoder {
-    typealias ElementEncoder = ValueWriter
+/// An object serializer used for both structs and dictionaries.
+struct ObjectWriter: CommonStructSerializer, CommonDictionarySerializer {
+    typealias ValueSerializer = ValueWriter
+    typealias KeySerializer = ValueWriter
 
-    private(set) var elements: [JSONValue] = []
-    let codingPath: CodingPath
+    private let output: ValueOutput
+    private let fields: ObjectFields
+    let structurePath: StructurePath
 
-    init(capacity: Int?, codingPath: CodingPath) {
-        self.codingPath = codingPath
-        elements.reserveCapacity(capacity ?? 0)
+    init(output: ValueOutput, structurePath: StructurePath, capacity: Int?) {
+        self.output = output
+        self.fields = ObjectFields(capacity: capacity)
+        self.structurePath = structurePath
     }
 
-    mutating func encodeElement(
-        _ elementEncoder: (inout ValueWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var writer = ValueWriter(codingPath: codingPath.appending(index: elements.count))
-        try elementEncoder(&writer)
-        elements.append(writer.value)
+    mutating func valueSerializer(forKey key: UTF8Span) throws(SerializationError) -> ValueWriter {
+        let key = String(copying: key)
+        let fields = self.fields
+        let structurePath = self.structurePath
+        return ValueWriter(output: ValueOutput { value in fields.append(key: key, value: value) },
+            structurePath: structurePath.appending(key))
+    }
+
+    mutating func keySerializer() throws(SerializationError) -> ValueWriter {
+        fields.pendingKey = nil
+        fields.hasInvalidKey = false
+        let fields = self.fields
+        let structurePath = self.structurePath
+        return ValueWriter(output: ValueOutput { value in
+            switch value {
+            case .string(let key): fields.pendingKey = key
+            case .integer(let key): fields.pendingKey = String(key)
+            default: fields.hasInvalidKey = true
+            }
+        }, structurePath: structurePath)
+    }
+
+    mutating func valueSerializer() throws(SerializationError) -> ValueWriter {
+        guard !fields.hasInvalidKey, let key = fields.pendingKey else {
+            throw .invalidValue("JSON object key", at: structurePath, message: "A JSON object key must be a string or integer.")
+        }
+        fields.pendingKey = nil
+        let fields = self.fields
+        let structurePath = self.structurePath
+        return ValueWriter(output: ValueOutput { value in fields.append(key: key, value: value) },
+            structurePath: structurePath.appending(key))
+    }
+
+    consuming func finish() throws(SerializationError) {
+        output.write(.object(keys: fields.keys, values: fields.values))
+    }
+}
+
+/// An array serializer that appends each completed element.
+struct ArrayWriter: CommonArraySerializer {
+    typealias ElementSerializer = ValueWriter
+
+    private let output: ValueOutput
+    private let elements: ArrayElements
+    let structurePath: StructurePath
+
+    init(output: ValueOutput, structurePath: StructurePath, capacity: Int?) {
+        self.output = output
+        self.elements = ArrayElements(capacity: capacity)
+        self.structurePath = structurePath
+    }
+
+    mutating func elementSerializer() throws(SerializationError) -> ValueWriter {
+        let index = elements.values.count
+        let elements = self.elements
+        let structurePath = self.structurePath
+        return ValueWriter(output: ValueOutput { value in elements.values.append(value) },
+            structurePath: structurePath.appending(index: index))
+    }
+
+    consuming func finish() throws(SerializationError) {
+        output.write(.array(elements.values))
+    }
+}
+
+/// An array-backed byte string.
+struct BytesWriter: CommonBytesSerializer {
+    private let output: ValueOutput
+    private var bytes: [JSONValue] = []
+
+    init(output: ValueOutput) {
+        self.output = output
+    }
+
+    mutating func serialize(_ byte: UInt8) throws(SerializationError) {
+        bytes.append(.integer(Int(byte)))
+    }
+
+    mutating func serialize(_ span: RawSpan) throws(SerializationError) {
+        span.withUnsafeBytes { rawBytes in
+            unsafe bytes.append(contentsOf: rawBytes.map { .integer(Int($0)) })
+        }
+    }
+
+    consuming func finish() throws(SerializationError) {
+        output.write(.array(bytes))
+    }
+}
+
+/// Array storage shared with element callbacks.
+final class ArrayElements {
+    var values: [JSONValue] = []
+
+    init(capacity: Int?) {
+        values.reserveCapacity(capacity ?? 0)
     }
 }
 #endif

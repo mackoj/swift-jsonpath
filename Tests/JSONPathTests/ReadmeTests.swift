@@ -4,7 +4,8 @@ import Testing
 
 #if Serialization
 import JSONPathSerialization
-import NewCodable
+import Serialization
+import SerializationJSON
 #endif
 
 /// Keeps the README snippets compiling and truthful.
@@ -40,7 +41,7 @@ struct ReadmeTests {
         }
 
         // Then there are blocks, and each of their lines is in the README
-        #expect(blocks.count == 10)
+        #expect(blocks.count == 11)
         #expect(strayLines == [])
     }
 
@@ -53,7 +54,10 @@ struct ReadmeTests {
                 "$['store']['book'][0]['title']", "$['store']['book'][1]['title']",
             ])
         #expect(try cheap.nodes(in: document).count == 2)
-        #expect(try document.query("$..price") == [.number(8.95), .number(8.99), .number(22.99), .number(19.95)])
+        #expect(
+            try JSONPath("$..price").values(in: document) == [
+                .number(8.95), .number(8.99), .number(22.99), .number(19.95),
+            ])
         #expect(
             try JSONPath("$.store.book[?match(@.author, '.*Tolkien')].title").values(in: document) == [
                 "The Lord of the Rings"
@@ -66,6 +70,7 @@ struct ReadmeTests {
         let bytes = Array(#"{"id": 7, "tags": ["a", "b"]}"#.utf8)
         let value = try JSONValue(parsing: bytes.span)
         #expect(value["id"] == 7)
+        #expect(value.jsonBytes() == Array(#"{"id":7,"tags":["a","b"]}"#.utf8))
         do {
             _ = try JSONValue(parsing: Array("[1,".utf8).span)
             Issue.record("expected a parse error")
@@ -133,7 +138,7 @@ struct ReadmeTests {
         #expect(prices.first == ReadmePrice(title: "Sayings of the Century", price: 8.95))
         let value = try CommonJSONValueEncoder().encode(prices[0])
         #expect(value.objectValue?.keys == ["title", "price"])
-        let parsed = try NewJSONDecoder().decode(JSONValue.self, from: Array(#"{"a": [1, 2.5]}"#.utf8).span.bytes)
+        let parsed = try JSONDeserializer().deserialize(JSONValue.self, from: Array(#"{"a": [1, 2.5]}"#.utf8).span.bytes)
         #expect(parsed == ["a": [1, 2.5]])
     }
     #endif
@@ -146,14 +151,14 @@ struct ReadmeTests {
         let books = try JSONValueDecoder().decode(
             Book.self, from: JSONPath("$.store.book[*]").values(in: Self.document))
         #expect(books.first == Book(title: "Sayings of the Century", price: 8.95))
-        let value = try JSONValue(encoding: books)
+        let value = try JSONValueEncoder().encode(books)
         #expect(value[0]?.objectValue?.keys == ["title", "price"])
         #expect(value.jsonString(prettyPrinted: true).hasPrefix("[\n  {\n    \"title\": "))
+        let dune = try JSONValueDecoder().decode(Book.self, parsing: #"{"title": "Dune", "price": 9.99}"#)
+        #expect(dune == Book(title: "Dune", price: 9.99))
     }
 
     @Test func validation() {
-        #expect(JSONPath.validate("$.store[?@.price <]") != nil)
-        #expect(JSONPath.validate("$.store.book[0]") == nil)
         do {
             _ = try JSONPath("$.a[", dialect: .rfc9535)
             Issue.record("expected a parse error")
@@ -169,11 +174,17 @@ struct ReadmeTests {
             tokens.map { String(query[$0.range]) } == ["$", "[", "?", "@", ".", "price", "<", "10", "]", ".", "title"])
         #expect(tokens.prefix(4).map(\.kind) == [.root, .bracket, .punctuation, .current])
     }
+
+    @Test func cheatSheet() {
+        let help = JSONPath.cheatSheet
+        #expect(help.hasPrefix("# JSONPath cheat sheet\n"))
+    }
 }
 
 #if Serialization
 /// `Price` from the README: macros cannot expand on a local type.
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 struct ReadmePrice: Equatable {
     let title: String
     let price: Double

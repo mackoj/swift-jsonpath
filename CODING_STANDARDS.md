@@ -18,7 +18,7 @@ Read during review. Each rule is a judgement call; mechanical rules live in `CON
 ## Compile-time safety
 
 - **Make misuse unrepresentable.** Parsed text becomes a typed AST, not a string checked later; distinct kinds of path (`JSONPath`, `NormalizedPath`, `JSONPointer`) stay distinct types.
-- **Failures are typed values.** Parsing throws `JSONPath.ParseError` with a position; evaluation throws `EvaluationError`; mutation throws `JSONValue.MutationError`. An optional return is for genuine absence (`firstValue(in:)`), not to hide why something failed. Errors name the offending expression or location, never echo a whole document.
+- **Failures are typed values.** Parsing throws `JSONPath.ParseError` with a position; evaluation throws `EvaluationError`; mutation throws `JSONValue.MutationError`. An optional return is for genuine absence (`JSONPointer.resolve(in:)`), not to hide why something failed. Errors name the offending expression or location, never echo a whole document.
 - **Sendable value types.** Public types are `struct`/`enum`, `Sendable` and `Hashable`, so tests compare whole values. Shared mutable state, if it ever appears, lives in an `actor`; `@unchecked Sendable` needs a comment proving safety.
 - **Pure library.** Callers pass data in; the library performs no I/O, reads no clock or environment, and touches no singletons.
 - **Standard library only.** Anything Foundation would provide (number formatting, regexes, Unicode handling) is written against the standard library; platform differences go behind `#if canImport(…)` / `#if os(…)`.

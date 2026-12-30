@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 // swift-jsonpath's benchmarks, on ordo-one/package-benchmark (https://www.swift.org/blog/benchmarks/). A separate
@@ -17,7 +17,7 @@ let package = Package(
         .package(url: "https://github.com/ordo-one/package-benchmark.git", from: "1.38.0"),
     ]
         + (serialization
-            ? [.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.0.1"))]
+            ? [.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.1.0"))]
             : []),
     targets: [
         .executableTarget(
@@ -29,12 +29,15 @@ let package = Package(
                 + (serialization
                     ? [
                         .product(name: "JSONPathSerialization", package: "swift-jsonpath"),
-                        .product(name: "NewCodable", package: "swift-serialization"),
+                        .product(name: "Serialization", package: "swift-serialization"),
+                        .product(name: "SerializationJSON", package: "swift-serialization"),
                     ]
                     : []),
             path: "Benchmarks/JSONPathBenchmarks",
             // `SERIALIZATION`, not `canImport`: a module left in `.build` by an earlier run would satisfy it.
-            swiftSettings: strictSettings + (serialization ? [.define("SERIALIZATION")] : []),
+            swiftSettings: strictSettings + (serialization
+                ? [.define("SERIALIZATION"), .enableExperimentalFeature("Lifetimes")]
+                : []),
             plugins: [
                 .plugin(name: "BenchmarkPlugin", package: "package-benchmark")
             ]

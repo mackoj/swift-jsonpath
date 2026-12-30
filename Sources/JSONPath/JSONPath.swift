@@ -53,16 +53,6 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
-    /// Returns a description of why `expression` is invalid, or `nil` if it is valid.
-    public static func validate(_ expression: String, dialect: Dialect = .rfc9535) -> String? {
-        do {
-            _ = try JSONPath(expression, dialect: dialect)
-            return nil
-        } catch {
-            return error.message
-        }
-    }
-
     /// A normalized rendering of the path: `$['store']['book'][*]`.
     public var description: String {
         switch dialect {
@@ -86,42 +76,41 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
         public let location: NormalizedPath?
         public let value: JSONValue
 
-        public init(location: NormalizedPath?, value: JSONValue) {
+        init(location: NormalizedPath?, value: JSONValue) {
             self.location = location
             self.value = value
         }
     }
 
-    /// The nodes selected from `root`, in result order.
-    public func nodes(in root: JSONValue) throws -> [Node] {
+    /// The nodes selected from `root`, in document order (README, "Behaviour").
+    ///
+    /// A path that selects nothing returns `[]`. `JSONPath` is `Sendable`: evaluate one compiled path from any number
+    /// of tasks.
+    ///
+    /// - Throws: ``EvaluationError`` when the path fails at evaluation, such as a Jayway `avg()` over an empty array.
+    public func nodes(in root: JSONValue) throws(EvaluationError) -> [Node] {
         try evaluate(in: root, tracksLocations: true)
     }
 
-    /// The values selected from `root`.
-    public func values(in root: JSONValue) throws -> [JSONValue] {
+    /// The values selected from `root`, in the order of ``nodes(in:)``.
+    ///
+    /// - Throws: ``EvaluationError`` when the path fails at evaluation.
+    public func values(in root: JSONValue) throws(EvaluationError) -> [JSONValue] {
         try evaluate(in: root, tracksLocations: false).map(\.value)
     }
 
-    func evaluate(in root: JSONValue, tracksLocations: Bool) throws -> [Node] {
+    func evaluate(in root: JSONValue, tracksLocations: Bool) throws(EvaluationError) -> [Node] {
         switch dialect {
         case .rfc9535: try RFC9535Evaluator(root: root).evaluate(query, current: root, tracksLocations: tracksLocations)
         case .jayway: try JaywayEvaluator(root: root).evaluate(query, current: root, tracksLocations: tracksLocations)
         }
     }
 
-    /// The normalized paths of the selected nodes (function results have none).
-    public func paths(in root: JSONValue) throws -> [NormalizedPath] {
+    /// The normalized paths of the selected nodes, in the order of ``nodes(in:)``. Function results have none.
+    ///
+    /// - Throws: ``EvaluationError`` when the path fails at evaluation.
+    public func paths(in root: JSONValue) throws(EvaluationError) -> [NormalizedPath] {
         try nodes(in: root).compactMap(\.location)
-    }
-
-    /// The first selected value, or `nil` when nothing matches.
-    public func firstValue(in root: JSONValue) throws -> JSONValue? {
-        try values(in: root).first
-    }
-
-    /// `true` when at least one node is selected.
-    public func matches(_ root: JSONValue) throws -> Bool {
-        try !values(in: root).isEmpty
     }
 
     /// Paths are equal when they have the same dialect and the same normalized form,
@@ -143,7 +132,7 @@ extension JSONPath {
         /// The offset (in Unicode scalars) where the problem was detected.
         public let position: Int
 
-        public init(message: String, position: Int) {
+        init(message: String, position: Int) {
             self.message = message
             self.position = position
         }
@@ -156,22 +145,10 @@ extension JSONPath {
     public struct EvaluationError: Error, Hashable, Sendable, CustomStringConvertible {
         public let message: String
 
-        public init(_ message: String) {
+        init(_ message: String) {
             self.message = message
         }
 
         public var description: String { message }
-    }
-}
-
-extension JSONValue {
-    /// Evaluates a JSONPath expression against this value.
-    public func query(_ path: String, dialect: JSONPath.Dialect = .rfc9535) throws -> [JSONValue] {
-        try JSONPath(path, dialect: dialect).values(in: self)
-    }
-
-    /// Evaluates a compiled JSONPath against this value.
-    public func query(_ path: JSONPath) throws -> [JSONValue] {
-        try path.values(in: self)
     }
 }

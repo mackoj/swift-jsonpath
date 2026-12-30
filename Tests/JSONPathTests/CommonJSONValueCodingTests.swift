@@ -2,10 +2,12 @@
 import Foundation
 import JSONPath
 import JSONPathSerialization
-import NewCodable
+import Serialization
+import SerializationJSON
 import Testing
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private struct Book: Codable, Equatable {
     let title: String
     let price: Double
@@ -14,33 +16,39 @@ private struct Book: Codable, Equatable {
     let ratings: [String: Int]
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private enum Shape: Codable, Equatable {
     case circle(radius: Double)
     case point
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private struct Drawing: Equatable {
     let shapes: [Shape]
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private struct Counter: Equatable {
     let count: UInt8
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private struct Label: Equatable {
     let text: String
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private struct Reading: Equatable {
     let value: Double
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private struct Envelope: Equatable {
     let id: Int
     let payload: JSONValue
@@ -52,9 +60,18 @@ private struct Version: Codable, Equatable {
     let minor: Int
 }
 
-@CommonCodable
+@CommonSerializable
+@CommonDeserializable
 private struct Release: Equatable {
     let version: Version
+}
+
+private struct RawBytes: CommonSerializable {
+    let bytes: [UInt8]
+
+    func serialize(to serializer: consuming some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeBytes(bytes.span.bytes)
+    }
 }
 
 private let document: JSONValue = [
@@ -88,7 +105,7 @@ struct CommonJSONValueCodingTests {
                 == JSONValueEncoder().encode(Shape.circle(radius: 2)))
     }
 
-    /// `@CommonCodable` writes a `nil` property as `null`; synthesized Codable leaves the key out.
+    /// Common serialization writes a `nil` property as `null`; synthesized Codable leaves the key out.
     @Test func writesNilAsNullAsTheMacroAsks() throws {
         let book = Book(title: "B", price: 2.5, pages: nil, tags: [], ratings: [:])
         #expect(try CommonJSONValueEncoder().encode(book)["pages"] == .null)
@@ -106,25 +123,29 @@ struct CommonJSONValueCodingTests {
 
     @Test func readsIntegralNumbersAsIntegers() throws {
         #expect(try CommonJSONValueDecoder().decode(Counter.self, from: ["count": 3.0]) == Counter(count: 3))
-        #expect(throws: CodingError.Decoding.self) {
+        #expect(throws: DeserializationError.self) {
             try CommonJSONValueDecoder().decode(Counter.self, from: ["count": 3.5])
         }
     }
 
     @Test func reportsTheCodingPath() throws {
-        let error = try #require(throws: CodingError.Decoding.self) {
+        let error = try #require(throws: DeserializationError.self) {
             try CommonJSONValueDecoder().decode(Counter.self, from: ["count": 300])
         }
-        #expect(error.codingPath?.description == "count")
-        #expect(throws: CodingError.Decoding.self) {
+        #expect(error.structurePath?.description == "count")
+        #expect(throws: DeserializationError.self) {
             try CommonJSONValueDecoder().decode(Label.self, from: ["text": 1])
         }
     }
 
     @Test func rejectsNonFiniteNumbers() {
-        #expect(throws: CodingError.Encoding.self) {
+        #expect(throws: SerializationError.self) {
             try CommonJSONValueEncoder().encode(Reading(value: .infinity))
         }
+    }
+
+    @Test func serializesRawBytesAsIntegerArrays() throws {
+        #expect(try CommonJSONValueEncoder().encode(RawBytes(bytes: [0, 127, 255])) == [0, 127, 255])
     }
 
     @Test func bridgesCodableOnlyTypes() throws {
@@ -136,27 +157,28 @@ struct CommonJSONValueCodingTests {
 
     // MARK: JSONValue with swift-serialization's JSON coders
 
-    @Test func newJSONDecoderReadsJSONValues() throws {
+    @Test func jsonDeserializerReadsJSONValues() throws {
         let text = #"{"id": 7, "payload": {"b": [1, 2.5, -3e2, true, null, "é\n"], "a": {}}}"#
-        let envelope = try NewJSONDecoder().decode(Envelope.self, from: Array(text.utf8).span.bytes)
+        let envelope = try JSONDeserializer().deserialize(Envelope.self, from: Array(text.utf8).span.bytes)
         #expect(envelope.id == 7)
         #expect(envelope.payload == (try JSONValue(parsing: text))["payload"])
         #expect(envelope.payload.objectValue?.keys == ["b", "a"])
     }
 
     /// The compliance suite's 232 KB of real-world JSON reads the same through both parsers.
-    @Test func newJSONDecoderReadsTheComplianceSuiteAsJSONValueParsingDoes() throws {
+    @Test func jsonDeserializerReadsTheComplianceSuiteAsJSONValueParsingDoes() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
             "Fixtures/cts.json")
         let bytes = Array(try Data(contentsOf: url))
-        #expect(try NewJSONDecoder().decode(JSONValue.self, from: bytes.span.bytes) == JSONValue(parsing: bytes))
+        #expect(try JSONDeserializer().deserialize(JSONValue.self, from: bytes.span.bytes) == JSONValue(parsing: bytes))
     }
 
-    @Test func newJSONEncoderWritesJSONValues() throws {
+    @Test func jsonSerializerWritesJSONValues() throws {
         let value: JSONValue = ["b": [1, 2.5, true, nil, "é\n"], "a": [:]]
-        let text = try NewJSONEncoder().encode(value) { span in
-            span.withUnsafeBytes { unsafe String(decoding: $0, as: UTF8.self) }
+        let bytes: [UInt8] = try JSONSerializer().serialize(value) { span in
+            span.withUnsafeBytes { unsafe Array($0) }
         }
+        let text = String(decoding: bytes, as: UTF8.self)
         #expect(try JSONValue(parsing: text) == value)
         #expect(text.hasPrefix(#"{"b":"#))
     }

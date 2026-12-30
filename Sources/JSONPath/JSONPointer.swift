@@ -73,11 +73,6 @@ public struct JSONPointer: Hashable, Sendable, CustomStringConvertible, Codable 
         return current
     }
 
-    /// Appends a token.
-    public func appending(_ token: String) -> JSONPointer {
-        JSONPointer(tokens: tokens + [token])
-    }
-
     static func arrayIndex(_ token: String) -> Int? {
         guard !token.isEmpty, token.allSatisfy(\.isASCIIDigit) else { return nil }
         if token.count > 1 && token.first == "0" { return nil }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>swift-jsonpath · JSONPath for Swift</title>
-<meta name="description" content="A complete JSONPath implementation in pure Swift: RFC 9535 and the Jayway dialect, JSON Pointer, path-driven mutations and an order-preserving JSON model with a Codable bridge. No Foundation, no dependencies, Apple platforms and Linux.">
+<meta name="description" content="A complete JSONPath implementation in pure Swift: RFC 9535 and the Jayway dialect, JSON Pointer, path-driven mutations and an order-preserving JSON model with Codable bridging. Optional swift-serialization support. Apple platforms and Linux.">
 <meta property="og:title" content="swift-jsonpath · JSONPath for Swift">
 <meta property="og:description" content="RFC 9535 (715/715 compliance cases) and the Jayway dialect (Sextant's whole suite), JSON Pointer and mutations. Pure Swift 6, no Foundation, no dependencies.">
 <meta property="og:type" content="website">
@@ -207,6 +207,7 @@ footer a { color: var(--muted); }
       <a href="#pointer">JSON Pointer</a>
       <a href="#features">Features</a>
       <a href="#dialects">Dialects</a>
+      <a href="#cheatsheet">Cheat sheet</a>
       <a href="#tour">Code tour</a>
       <a href="#install">Install</a>
       <a class="gh" href="https://github.com/mackoj/swift-jsonpath">GitHub</a>
@@ -224,7 +225,7 @@ footer a { color: var(--muted); }
         <li>Jayway dialect</li>
         <li>JSON Pointer</li>
         <li>Zero dependencies</li>
-        <li>Swift 6.2</li>
+        <li>Swift 6.4</li>
         <li>MIT</li>
       </ul>
       <h1>JSONPath for Swift.<br><em>Both dialects. No dependencies.</em></h1>
@@ -380,17 +381,17 @@ try copy.set([&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99], at:
       <div class="feature">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
         <h3>An order-preserving JSON model</h3>
-        <p><code>JSONValue</code> keeps object members in document order through parsing, querying, mutation and printing. A strict RFC 8259 parser, a pretty printer, and a <code>Codable</code> bridge that keeps key order too.</p>
+        <p><code>JSONValue</code> keeps object members in document order through parsing, querying, mutation and printing. A strict RFC 8259 parser, a pretty printer, and a <code>Codable</code> bridge that keeps key order too. An optional <code>JSONPathSerialization</code> module bridges swift-serialization 0.1.x behind the off-by-default <code>Serialization</code> trait.</p>
       </div>
       <div class="feature">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></div>
         <h3>Built for editors</h3>
-        <p>Token ranges for syntax colouring in both dialects, even on an expression that is still being typed. Typed errors with the position of the problem, and <code>JSONPath.validate</code> for a quick yes or no.</p>
+        <p>Token ranges for syntax colouring in both dialects, even on an expression that is still being typed. Typed errors with the message and position of the problem.</p>
       </div>
       <div class="feature">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg></div>
         <h3>Zero dependencies, Swift 6</h3>
-        <p>No Foundation and no packages: on Linux it links only the standard library and libm. Strict concurrency, and every public type is a <code>Sendable</code> value.</p>
+        <p>No Foundation and no packages: on Linux it links only the Swift standard library. Strict concurrency, and every public type is a <code>Sendable</code> value.</p>
       </div>
     </div>
   </div>
@@ -417,6 +418,28 @@ try copy.set([&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99], at:
       </table>
     </div>
     <p class="small">The complete table is in the <a href="https://github.com/mackoj/swift-jsonpath#jayway-dialect">README</a>.</p>
+  </div>
+</section>
+
+<section id="cheatsheet">
+  <div class="wrap">
+    <p class="eyebrow">Cheat sheet</p>
+    <h2>Both dialects and JSON Pointer on one page. In the library, too.</h2>
+    <p class="lead">The <a href="https://github.com/mackoj/swift-jsonpath/blob/main/CHEATSHEET.md">cheat sheet</a> runs every example against one small bookstore and shows what it selects: the basics, RFC 9535 and Jayway filters, Jayway operators and path functions, the differences between the dialects, and JSON Pointer. The library ships the same Markdown as <code>JSONPath.cheatSheet</code>, so an app can show it next to the field where people type paths.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Query</th><th>Selects</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>$.store.book[*].author</code></td><td>every element</td><td><code>["Nigel Rees", "Herman Melville", "J. R. R. Tolkien"]</code></td></tr>
+          <tr><td><code>$..price</code></td><td><code>..</code> searches at every depth</td><td><code>[8.95, 8.99, 22.99, 19.95]</code></td></tr>
+          <tr><td><code>$.store.book[?@.price &lt; 10].title</code></td><td>a comparison: <code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td><td><code>["Sayings of the Century", "Moby Dick"]</code></td></tr>
+          <tr><td><code>$..book[?(@.author =~ /.*REES/i)].title</code></td><td>Jayway: <code>=~ /regex/flags</code>, <code>i</code> ignores case</td><td><code>["Sayings of the Century"]</code></td></tr>
+          <tr><td><code>$.store.book.length()</code></td><td>Jayway: the number of elements (or members, or characters)</td><td><code>[3]</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="code" style="margin-top: 20px"><pre><code class="swift" data-readme>let help = JSONPath.cheatSheet                  // the text of CHEATSHEET.md</code></pre></div>
+    <p class="small">It has headings and tables: render it with a view that supports GitHub-flavoured Markdown, as SwiftUI's <code>Text</code> renders inline Markdown only.</p>
   </div>
 </section>
 
@@ -451,7 +474,7 @@ let cheap = try JSONPath(&quot;$.store.book[?@.price &lt; 10].title&quot;)
 try cheap.values(in: document)         // [&quot;Sayings of the Century&quot;, &quot;Moby Dick&quot;]
 try cheap.paths(in: document)          // [$['store']['book'][0]['title'], $['store']['book'][1]['title']]
 try cheap.nodes(in: document)          // locations + values
-try document.query(&quot;$..price&quot;)         // [8.95, 8.99, 22.99, 19.95]
+try JSONPath(&quot;$..price&quot;).values(in: document)   // [8.95, 8.99, 22.99, 19.95]
 
 try JSONPath(&quot;$.store.book[?match(@.author, '.*Tolkien')].title&quot;).values(in: document)
 try JSONPath(&quot;$.store.book[?count(@.isbn) &gt; 0].title&quot;).values(in: document)</code></pre></div>
@@ -498,18 +521,17 @@ try copy.set(1, at: NormalizedPath([&quot;store&quot;, &quot;book&quot;, 0, &quo
       </div>
 
       <div class="panel" role="tabpanel" id="panel-codable" aria-labelledby="tab-codable" hidden>
-        <p>Decode query results straight into your types, and encode them back without losing key order.</p>
+        <p>Decode query results, or whole documents straight from their text, into your types, and encode them back without losing key order.</p>
         <div class="code"><pre><code class="swift" data-readme>struct Book: Codable { let title: String; let price: Double }
 let books = try JSONValueDecoder().decode(Book.self, from: JSONPath(&quot;$.store.book[*]&quot;).values(in: document))
-let value = try JSONValue(encoding: books)        // keeps key order
-print(value.jsonString(prettyPrinted: true))</code></pre></div>
+let value = try JSONValueEncoder().encode(books)  // keeps key order
+print(value.jsonString(prettyPrinted: true))
+let dune = try JSONValueDecoder().decode(Book.self, parsing: #&quot;{&quot;title&quot;: &quot;Dune&quot;, &quot;price&quot;: 9.99}&quot;#)</code></pre></div>
       </div>
 
       <div class="panel" role="tabpanel" id="panel-editors" aria-labelledby="tab-editors" hidden>
         <p>Validate as the user types, show where the error is, and colour the expression with token ranges that never reject incomplete text.</p>
-        <div class="code"><pre><code class="swift" data-readme>JSONPath.validate(&quot;$.store[?@.price &lt;]&quot;)       // a description of the error, or nil when valid
-
-do {
+        <div class="code"><pre><code class="swift" data-readme>do {
     _ = try JSONPath(&quot;$.a[&quot;, dialect: .rfc9535)
 } catch {                                       // `error` is a JSONPath.ParseError: typed throws
     print(error.message, error.position)
@@ -556,23 +578,24 @@ for token in JSONPath.tokens(in: query) {
       <div class="stat"><b>715 / 715</b><span>cases of the official JSONPath Compliance Test Suite passed, in RFC 9535 mode</span></div>
       <div class="stat"><b>322</b><span>tests from Sextant's suite, ported to Swift Testing, pin the Jayway dialect</span></div>
       <div class="stat"><b>0</b><span>dependencies and 0 imports: not even Foundation</span></div>
-      <div class="stat"><b>3</b><span>CI builds on every change: Linux on Swift 6.2 and 6.4, and macOS, plus API-breakage and DocC checks</span></div>
+      <div class="stat"><b>2</b><span>CI builds on every change, Linux and macOS on Swift 6.4 with warnings as errors, each building a consumer package; macOS builds every Apple platform. Plus API-breakage and DocC checks</span></div>
     </div>
     <p class="small">A differential run against Sextant agrees on every input except where Sextant itself is buggy; those differences are commented in the tests.</p>
     <div class="table-scroll">
       <table>
-        <thead><tr><th>Benchmark on a 1.4 MB document (p50, Apple silicon)</th><th>0.0.4</th><th>0.1.0</th></tr></thead>
+        <thead><tr><th>1.4 MB document, p50 on Apple silicon</th><th>swift-jsonpath 1.0.0</th><th>Sextant 0.4.41</th><th>SwiftPath 1.0.0</th><th>RBBJSON</th></tr></thead>
         <tbody>
-          <tr><td>Parse the JSON text</td><td class="num">26.4 ms</td><td class="num">7.9 ms</td></tr>
-          <tr><td>Run 8 RFC 9535 queries, from <code>$.store.book[0].title</code> to <code>$..*</code></td><td class="num">117 ms</td><td class="num">15.3 ms</td></tr>
-          <tr><td>Run the same 8 queries in the Jayway dialect</td><td class="num">66.7 ms</td><td class="num">9.3 ms</td></tr>
-          <tr><td>Find every author with <code>$..author</code></td><td class="num">9.9 ms</td><td class="num">1.3 ms</td></tr>
-          <tr><td>Replace all 5,000 prices with <code>$..price</code></td><td class="num">419 ms</td><td class="num">10.0 ms</td></tr>
-          <tr><td>Remove the books a filter selects</td><td class="num">111 ms</td><td class="num">2.4 ms</td></tr>
+          <tr><td>Parse the JSON text</td><td class="num">7.1 ms</td><td class="num">14.0 ms</td><td class="num">6.9 ms<sup>1</sup></td><td class="num">200 ms<sup>2</sup></td></tr>
+          <tr><td>Allocations to parse it</td><td class="num">120 k</td><td class="num">190 k</td><td class="num">50 k<sup>1</sup></td><td class="num">2,710 k<sup>2</sup></td></tr>
+          <tr><td>Peak memory while parsing<sup>3</sup></td><td class="num">64 MB</td><td class="num">60 MB</td><td class="num">62 MB<sup>1</sup></td><td class="num">70 MB<sup>2</sup></td></tr>
+          <tr><td>Every author, <code>$.store.book[*].author</code></td><td class="num">0.18 ms</td><td class="num">2.3 ms</td><td class="num">3.6 ms</td><td class="num">1.1 ms</td></tr>
+          <tr><td>Every author at any depth, <code>$..author</code></td><td class="num">0.82 ms</td><td class="num">6.0 ms</td><td class="num">unsupported</td><td class="num">4.5 ms</td></tr>
+          <tr><td>Cheap fiction, <code>[?(@.price &lt; 10 &amp;&amp; @.category == 'fiction')]</code></td><td class="num">0.77 ms</td><td class="num">6.8 ms</td><td class="num">6.1 ms</td><td class="num">0.55 ms<sup>4</sup></td></tr>
         </tbody>
       </table>
     </div>
-    <p class="small">Benchmarks use <a href="https://github.com/ordo-one/package-benchmark">package-benchmark</a> and live in the repository: <code>swift package --package-path Benchmarks benchmark</code>.</p>
+    <p class="small"><sup>1</sup> SwiftPath queries what Foundation's <code>JSONSerialization</code> parses. <sup>2</sup> RBBJSON parses with Foundation's <code>JSONDecoder</code>. <sup>3</sup> Resident memory of the whole benchmark process, which holds the same 58 MB of fixtures in every run. <sup>4</sup> RBBJSON filters with a compiled Swift closure, not a parsed expression. Decoding the store into a <code>Codable</code> model takes 17.0 ms with <code>JSONValueDecoder</code> and 19.3 ms with Foundation's <code>JSONDecoder</code>.</p>
+    <p class="small">Every library selects the same values before it is measured. Benchmarks use <a href="https://github.com/ordo-one/package-benchmark">package-benchmark</a> and live in the repository: <code>swift package --package-path Benchmarks/Comparison benchmark</code> runs this comparison, <code>swift package --package-path Benchmarks benchmark</code> the library's own.</p>
   </div>
 </section>
 
@@ -584,7 +607,7 @@ for token in JSONPath.tokens(in: query) {
       <div class="code">
         <div class="bar"><span>Package.swift</span><button class="copy" type="button" data-copy="install-snippet">Copy</button></div>
 <pre><code class="swift" id="install-snippet" data-readme>dependencies: [
-    .package(url: &quot;https://github.com/mackoj/swift-jsonpath.git&quot;, from: &quot;0.1.0&quot;),
+    .package(url: &quot;https://github.com/mackoj/swift-jsonpath.git&quot;, from: &quot;1.0.0&quot;),
 ],
 targets: [
     .target(name: &quot;MyTool&quot;, dependencies: [.product(name: &quot;JSONPath&quot;, package: &quot;swift-jsonpath&quot;)]),
@@ -592,9 +615,10 @@ targets: [
       </div>
       <div>
         <ul>
-          <li><strong>Swift 6.2+</strong> on Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+ and visionOS 1+.</li>
+          <li><strong>Swift 6.4+</strong> on Linux, macOS 13+, iOS 16+, tvOS 16+, watchOS 9+ and visionOS 1+.</li>
+          <li><strong>1.0</strong>: 1.x releases add to the API without breaking it. Coming from 0.x? The <a href="https://github.com/mackoj/swift-jsonpath#migrating-from-0x">migration guide</a> gives a one-line replacement for each removed API.</li>
           <li><strong>One product, <code>JSONPath</code></strong>: both dialects, <code>JSONValue</code>, JSON Pointer, mutations and the <code>Codable</code> bridge.</li>
-          <li>API reference on the <a href="https://swiftpackageindex.com/mackoj/swift-jsonpath/documentation/jsonpath">Swift Package Index</a>; guide and examples in the <a href="https://github.com/mackoj/swift-jsonpath#readme">README</a>.</li>
+          <li>API reference on the <a href="https://swiftpackageindex.com/mackoj/swift-jsonpath/documentation/jsonpath">Swift Package Index</a>; guide and examples in the <a href="https://github.com/mackoj/swift-jsonpath#readme">README</a>; the syntax of both dialects on one page in the <a href="https://github.com/mackoj/swift-jsonpath/blob/main/CHEATSHEET.md">cheat sheet</a>, which the library also ships as <code>JSONPath.cheatSheet</code>.</li>
         </ul>
         <div class="cta">
           <a class="button primary" href="https://github.com/mackoj/swift-jsonpath">Star it on GitHub</a>
@@ -613,6 +637,7 @@ targets: [
     <a href="https://github.com/mackoj/swift-jsonpath">GitHub</a>
     <a href="https://github.com/mackoj/swift-jsonpath/releases">Releases</a>
     <a href="https://swiftpackageindex.com/mackoj/swift-jsonpath">Swift Package Index</a>
+    <a href="https://github.com/mackoj/swift-jsonpath/blob/main/CONTRIBUTING.md">Contributing</a>
     <a href="https://www.rfc-editor.org/rfc/rfc9535">RFC 9535</a>
     <a href="https://www.rfc-editor.org/rfc/rfc6901">RFC 6901</a>
   </div>

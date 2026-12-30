@@ -182,6 +182,15 @@ struct JSONTextParser {
 
     mutating func parseNumber(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> JSONValue {
         let start = index
+        let isInteger = try scanNumber(bytes)
+        if isInteger, let int = integer(bytes, start..<index) { return .integer(int) }
+        let text = string(bytes, start..<index)
+        guard let double = Double(text) else { throw fail("invalid number") }
+        return .number(double)
+    }
+
+    /// Moves past the number at `index`, checking its syntax; whether it has neither fraction nor exponent.
+    mutating func scanNumber(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> Bool {
         var isInteger = true
         if bytes[index] == UInt8(ascii: "-") { index += 1 }
         guard index < bytes.count, isDigit(bytes[index]) else { throw fail("invalid number") }
@@ -206,10 +215,7 @@ struct JSONTextParser {
             guard index < bytes.count, isDigit(bytes[index]) else { throw fail("invalid exponent") }
             while index < bytes.count, isDigit(bytes[index]) { index += 1 }
         }
-        if isInteger, let int = integer(bytes, start..<index) { return .integer(int) }
-        let text = string(bytes, start..<index)
-        guard let double = Double(text) else { throw fail("invalid number") }
-        return .number(double)
+        return isInteger
     }
 
     /// The integer in `range`, an optional `-` and digits, or `nil` when it does not fit in `Int`. Read from the

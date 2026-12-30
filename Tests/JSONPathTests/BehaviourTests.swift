@@ -1,0 +1,114 @@
+import JSONPath
+import Testing
+
+/// The behaviours the README's "Behaviour" section documents, one test per paragraph.
+@Suite("Documented behaviour")
+struct BehaviourTests {
+    static let document: JSONValue = [
+        "b": ["x": 1, "a": [10, 20]],
+        "a": nil,
+        "c": [["a": 1], ["a": 2]],
+    ]
+
+    @Test(arguments: JSONPath.Dialect.allCases)
+    func resultsComeInDocumentOrder(dialect: JSONPath.Dialect) throws {
+        // A descendant segment lists a node's children, then descends into each child in turn (RFC 9535 §2.5.2.2)
+        #expect(
+            try JSONPath("$..*", dialect: dialect).values(in: Self.document) == [
+                ["x": 1, "a": [10, 20]], nil, [["a": 1], ["a": 2]], 1, [10, 20], 10, 20, ["a": 1], ["a": 2], 1, 2,
+            ])
+        #expect(
+            try JSONPath("$..a", dialect: dialect).paths(in: Self.document) == [
+                ["a"], ["b", "a"], ["c", 0, "a"], ["c", 1, "a"],
+            ])
+        // A union lists its selectors' results in the order the selectors are written
+        #expect(try JSONPath("$.c[1,0].a", dialect: dialect).values(in: Self.document) == [2, 1])
+    }
+
+    @Test(arguments: JSONPath.Dialect.allCases)
+    func aMissingMemberIsNotNull(dialect: JSONPath.Dialect) throws {
+        #expect(try JSONPath("$.a", dialect: dialect).values(in: Self.document) == [nil])
+        #expect(try JSONPath("$.missing", dialect: dialect).values(in: Self.document) == [])
+        #expect(Self.document["a"] == .some(.null))
+        #expect(Self.document["missing"] == .none)
+        #expect(try JSONPointer("/a").resolve(in: Self.document) == .some(.null))
+        #expect(try JSONPointer("/missing").resolve(in: Self.document) == .none)
+    }
+
+    @Test func aDuplicateKeyKeepsTheLastValueAtTheFirstPosition() throws {
+        let value = try JSONValue(parsing: #"{"k": 1, "z": 0, "k": 2}"#)
+        #expect(value.objectValue?.keys == ["k", "z"])
+        #expect(value["k"] == 2)
+        #expect(value.jsonString == #"{"k":2,"z":0}"#)
+    }
+
+    @Test func numbersKeepIntegersExactAndPrintWholeDoublesWithoutAFraction() throws {
+        // Integers that fit in `Int` stay exact, beyond 2^53 too
+        #expect(try JSONValue(parsing: "9007199254740993") == .integer(9_007_199_254_740_993))
+        // Anything else is a `Double`: a fraction, an exponent, or an integer too large for `Int`
+        #expect(try JSONValue(parsing: "1.0") == .number(1))
+        #expect(try JSONValue(parsing: "1e2") == .number(100))
+        // ... which keeps 53 bits of precision: the nearest `Double` to 12345678901234567890
+        #expect(try JSONValue(parsing: "12345678901234567890") == .number(12_345_678_901_234_567_168))
+        // A whole `Double` prints without a fraction, so `1.0` prints as `1`
+        #expect(try JSONValue(parsing: "1.0").jsonString == "1")
+        #expect(try JSONValue(parsing: "0.1").jsonString == "0.1")
+        // `==` compares cases, filters and `intValue` compare numbers by value
+        #expect(JSONValue.integer(1) != JSONValue.number(1))
+        #expect(JSONValue.number(1).intValue == 1)
+        #expect(try JSONPath("$[?@ == 1]").values(in: [1, 1.0, "1"]) == [1, 1.0])
+    }
+
+    @Test func overlappingMatchesChangeTheDescendantFirstSoTheAncestorWins() throws {
+        var value: JSONValue = ["a": ["a": 1, "b": 2]]
+        #expect(try value.replace(JSONPath("$..a"), with: "X") == 2)
+        #expect(value == ["a": "X"])
+
+        var visited: [JSONValue] = []
+        value = ["a": ["a": 1, "b": 2]]
+        try value.map(JSONPath("$..*")) { node in
+            visited.append(node)
+            return node
+        }
+        #expect(visited == [2, 1, ["a": 1, "b": 2]])
+    }
+
+    @Test func eachLocationChangesOnceHighestIndexFirst() throws {
+        var value: JSONValue = [0, 1, 2, 3, 4]
+        #expect(try value.remove(JSONPath("$[0,2,4,2]")) == 3)
+        #expect(value == [1, 3])
+    }
+
+    @Test func aThrowingTransformKeepsTheChangesBeforeIt() throws {
+        struct Stop: Error {}
+        var value: JSONValue = [1, 2, 3]
+        #expect(throws: Stop.self) {
+            try value.map(JSONPath("$[*]")) { node in
+                if node == 2 { throw Stop() }
+                return .integer(node.intValue! * 10)
+            }
+        }
+        #expect(value == [1, 2, 30])
+    }
+
+    @Test func evaluationAndMutationThrowTypedErrors() throws {
+        // Given a valid path that fails at evaluation, and a pointer past the end of an array
+        let average = try JSONPath("$.a.avg()", dialect: .jayway)
+        let pastTheEnd = try JSONPointer("/5")
+        var array: JSONValue = [1]
+
+        // When / Then: `error` is the library's own type, no cast needed
+        do {
+            _ = try average.values(in: ["a": []])
+            Issue.record("expected an evaluation error")
+        } catch {
+            #expect(error.message == "Aggregation function attempted to calculate value using empty array")
+        }
+        do {
+            try array.set(0, at: pastTheEnd)
+            Issue.record("expected a mutation error")
+        } catch {
+            #expect(error.message == "'5' is not a valid array index in /5")
+        }
+    }
+}
