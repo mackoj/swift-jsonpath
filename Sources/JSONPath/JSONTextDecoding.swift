@@ -43,8 +43,7 @@ extension JSONValueDecoder {
             throw DecodingError.dataCorrupted(
                 .init(codingPath: [], debugDescription: error.description, underlyingError: error))
         }
-        return try TapeDecoder(tape: tape, entry: 0, path: LazyCodingPath(parent: [], last: .none), userInfo: userInfo)
-            .decode(type)
+        return try TapeDecoder(tape: tape, entry: 0, path: .root, userInfo: userInfo).decode(type)
     }
 }
 
@@ -60,11 +59,12 @@ final class JSONTape {
         }
 
         var kind: Kind
-        /// For a string: whether its bytes between the quotes are its text, ASCII without escapes.
+        /// For a string: whether its bytes between the quotes are plain ASCII without escapes.
+        /// For a number: whether it has integer syntax (no fraction or exponent).
         var isPlainASCII = false
         /// Where the value starts in the bytes.
         var offset: Int
-        /// For a string: just past its closing quote.
+        /// For a string: just past its closing quote. For a number: just past its last byte.
         var end = 0
         /// For an array its elements, for an object its members.
         var count = 0
@@ -111,8 +111,49 @@ final class JSONTape {
     /// The text of the string at `entry`.
     func string(at entry: Int) throws(JSONValue.ParseError) -> String {
         let string = entries[entry]
-        guard string.isPlainASCII else { return try value(at: entry).stringValue ?? "" }
+        guard string.isPlainASCII else {
+            var parser = JSONTextParser()
+            parser.index = string.offset
+            return try Self.withSpan(of: bytes) { span in
+                Result { () throws(JSONValue.ParseError) in try parser.parseString(span) }
+            }.get()
+        }
         return String(decoding: bytes[(string.offset + 1)..<(string.end - 1)], as: UTF8.self)
+    }
+
+    /// The integer value of an integer-syntax `.number` entry, or `nil` when it does not fit in `Int`.
+    func integer(at entry: Int) -> Int? {
+        let number = entries[entry]
+        let parser = JSONTextParser()
+        return Self.withSpan(of: bytes) { span in
+            parser.integer(span, number.offset..<number.end)
+        }
+    }
+
+    /// The numeric value of a `.number` entry as `Double`, or `nil` if parsing fails.
+    func double(at entry: Int) -> Double? {
+        let number = entries[entry]
+        if number.isPlainASCII, let int = integer(at: entry) { return Double(int) }
+        return Double(String(decoding: bytes[number.offset..<number.end], as: UTF8.self))
+    }
+
+    /// Whether the bytes in `tapeBase[start..<(start + length)]` match `nameBase[0..<length]`.
+    static func bytesEqual(
+        _ tapeBase: UnsafePointer<UInt8>, start: Int, _ nameBase: UnsafePointer<UInt8>, length: Int
+    ) -> Bool {
+        var i = 0
+        while length &- i >= 8 {
+            // Safety: caller guarantees `start..<(start + length)` and `0..<length` are in bounds.
+            let a = unsafe UnsafeRawPointer(tapeBase.advanced(by: start &+ i)).loadUnaligned(as: UInt64.self)
+            let b = unsafe UnsafeRawPointer(nameBase.advanced(by: i)).loadUnaligned(as: UInt64.self)
+            if a != b { return false }
+            i &+= 8
+        }
+        while i < length {
+            if unsafe tapeBase[start &+ i] != nameBase[i] { return false }
+            i &+= 1
+        }
+        return true
     }
 
     /// Whether the string at `entry` is `name`, as `String` equality has it, compared byte by byte when the string is
@@ -120,15 +161,26 @@ final class JSONTape {
     func string(at entry: Int, equals name: String) -> Bool {
         let string = entries[entry]
         guard string.isPlainASCII else { return (try? self.string(at: entry)) == name }
-        let start = string.offset + 1
-        let length = string.end - 1 - start
+        let start = string.offset &+ 1
+        let length = string.end &- 1 &- start
+        guard name.utf8.count == length else { return false }
+        guard length > 0 else { return true }
         var name = name
         return name.withUTF8 { utf8 in
-            guard utf8.count == length else { return false }
-            // Safety: `withUTF8` keeps `utf8` valid for the closure, and the `Span` built from it cannot escape it.
-            let name = unsafe utf8.span
-            for index in 0..<length where bytes[start + index] != name[index] { return false }
-            return true
+            guard utf8.count == length, let nameBase = utf8.baseAddress else { return false }
+            // Safety: `string` came from `scanString`, so `start..<(start + length)` lies within `bytes`;
+            // `utf8.count == length` so `0..<length` lies within `utf8`.
+            #if compiler(>=6.4)
+            return bytes.withUnsafeBufferPointer { tapeBuffer in
+                guard let tapeBase = tapeBuffer.baseAddress else { return false }
+                return unsafe Self.bytesEqual(tapeBase, start: start, nameBase, length: length)
+            }
+            #else
+            return unsafe bytes.withUnsafeBufferPointer { tapeBuffer in
+                guard let tapeBase = tapeBuffer.baseAddress else { return false }
+                return unsafe Self.bytesEqual(tapeBase, start: start, nameBase, length: length)
+            }
+            #endif
         }
     }
 }
@@ -165,17 +217,19 @@ extension JSONTextParser {
                 }
             case UInt8(ascii: "\""): try scanString(bytes, into: &entries)
             case UInt8(ascii: "t"):
-                try expectLiteral(bytes, "true")
+                try expectTrue(bytes)
                 entries.append(JSONTape.Entry(kind: .bool, offset: start, next: entries.count + 1))
             case UInt8(ascii: "f"):
-                try expectLiteral(bytes, "false")
+                try expectFalse(bytes)
                 entries.append(JSONTape.Entry(kind: .bool, offset: start, next: entries.count + 1))
             case UInt8(ascii: "n"):
-                try expectLiteral(bytes, "null")
+                try expectNull(bytes)
                 entries.append(JSONTape.Entry(kind: .null, offset: start, next: entries.count + 1))
             case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"):
-                _ = try scanNumber(bytes)
-                entries.append(JSONTape.Entry(kind: .number, offset: start, next: entries.count + 1))
+                let isInteger = try scanNumber(bytes)
+                entries.append(
+                    JSONTape.Entry(
+                        kind: .number, isPlainASCII: isInteger, offset: start, end: index, next: entries.count + 1))
             default: throw fail("unexpected character")
             }
             // A value is complete: move on in the containers it closes.
@@ -222,7 +276,12 @@ extension JSONTextParser {
         let start = index
         index += 1  // opening quote
         var isPlainASCII = true
-        while index < bytes.count {
+        while true {
+            index =
+                isPlainASCII
+                ? Self.nextNonPlainASCIIStringByte(bytes, from: index)
+                : Self.nextStringSpecial(bytes, from: index)
+            guard index < bytes.count else { throw fail("unterminated string") }
             let byte = bytes[index]
             if byte == UInt8(ascii: "\"") {
                 index += 1
@@ -232,10 +291,14 @@ extension JSONTextParser {
                 return
             }
             if byte < 0x20 { throw fail("unescaped control character in string") }
-            if byte >= 0x80 { isPlainASCII = false }
-            index += 1
-            guard byte == UInt8(ascii: "\\") else { continue }
+            if byte >= 0x80 {
+                isPlainASCII = false
+                index += 1
+                continue
+            }
+            // Must be `\\`.
             isPlainASCII = false
+            index += 1
             guard index < bytes.count else { throw fail("unterminated escape") }
             let escaped = bytes[index]
             index += 1
@@ -259,7 +322,6 @@ extension JSONTextParser {
                 throw fail("invalid escape sequence")
             }
         }
-        throw fail("unterminated string")
     }
 }
 
@@ -288,31 +350,58 @@ private struct TapeDecoder: Decoder {
         ValueDecoder(value: try tape.value(at: entry), path: path, anyUserInfo: userInfo)
     }
 
+    /// A boolean read straight from the bytes.
+    func decodeBool() throws -> Bool {
+        guard kind == .bool else { throw try valueDecoder().mismatch("a boolean") }
+        return tape.bytes[tape.entries[entry].offset] == UInt8(ascii: "t")
+    }
+
     /// A string read straight from the bytes, the most common scalar.
     func decodeString() throws -> String {
         guard kind == .string else { throw try valueDecoder().mismatch("a string") }
         return try tape.string(at: entry)
     }
 
+    /// A number read straight from the bytes as `Double`.
+    func decodeDouble() throws -> Double {
+        guard kind == .number else { throw try valueDecoder().mismatch("a number") }
+        if let value = tape.double(at: entry) { return value }
+        return try valueDecoder().decodeDouble()
+    }
+
+    /// An integer read straight from the bytes when integer syntax fits in `I`, falling back to `ValueDecoder` for
+    /// whole floats (`4.0`, `1e2`), overflows and mismatches.
+    func decodeInteger<I: FixedWidthInteger>(_ type: I.Type) throws -> I {
+        let e = tape.entries[entry]
+        if e.kind == .number, e.isPlainASCII, let int = tape.integer(at: entry), let result = I(exactly: int) {
+            return result
+        }
+        return try valueDecoder().decodeInteger(type)
+    }
+
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
         if type == JSONValue.self { return try tape.value(at: entry) as! T }
         if type == String.self { return try decodeString() as! T }
+        if type == String?.self {
+            let value: String? = kind == .null ? nil : try decodeString()
+            return value as! T
+        }
         return try T(from: self)
     }
 
-    func child(_ entry: Int, in containerPath: [any CodingKey], at last: LazyCodingPath.Last) -> TapeDecoder {
+    func child(_ entry: Int, in containerNode: LazyCodingPath.Node?, at last: LazyCodingPath.Last) -> TapeDecoder {
         TapeDecoder(
-            tape: tape, entry: entry, path: LazyCodingPath(parent: containerPath, last: last), userInfo: userInfo)
+            tape: tape, entry: entry, path: LazyCodingPath(parent: containerNode, last: last), userInfo: userInfo)
     }
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
         guard kind == .object else { throw try valueDecoder().mismatch("an object") }
-        return KeyedDecodingContainer(TapeKeyedContainer<Key>(decoder: self, codingPath: codingPath))
+        return KeyedDecodingContainer(TapeKeyedContainer<Key>(decoder: self))
     }
 
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
         guard kind == .array else { throw try valueDecoder().mismatch("an array") }
-        return TapeUnkeyedContainer(decoder: self, codingPath: codingPath)
+        return TapeUnkeyedContainer(decoder: self)
     }
 
     func singleValueContainer() throws -> any SingleValueDecodingContainer {
@@ -322,14 +411,14 @@ private struct TapeDecoder: Decoder {
 
 private struct TapeKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     let decoder: TapeDecoder
-    let codingPath: [any CodingKey]
     /// The entry of each member's value by name, for an object too large to search member by member; `nil` for the
     /// others. A repeated name maps to its last value, as in a parsed ``JSONValue``.
     let index: [String: Int]?
 
-    init(decoder: TapeDecoder, codingPath: [any CodingKey]) {
+    var codingPath: [any CodingKey] { decoder.codingPath }
+
+    init(decoder: TapeDecoder) {
         self.decoder = decoder
-        self.codingPath = codingPath
         guard decoder.tape.entries[decoder.entry].count > OrderedDictionary<String, JSONValue>.linearSearchLimit else {
             index = nil
             return
@@ -354,13 +443,64 @@ private struct TapeKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtoco
     func valueEntry(_ name: String) -> Int? {
         if let index { return index[name] }
         let tape = decoder.tape
-        var found: Int?
-        var entry = decoder.entry + 1
-        for _ in 0..<tape.entries[decoder.entry].count {
-            if tape.string(at: entry, equals: name) { found = entry + 1 }
-            entry = tape.entries[entry + 1].next
+        let memberCount = tape.entries[decoder.entry].count
+        let firstEntry = decoder.entry &+ 1
+        var nameCopy = name
+        return nameCopy.withUTF8 { utf8 in
+            let nameLength = utf8.count
+            // Safety: `bytes` and `utf8` stay valid for the closure; every plain-ASCII entry's slice lies in `bytes`.
+            #if compiler(>=6.4)
+            return tape.bytes.withUnsafeBufferPointer { tapeBuffer in
+                var found: Int?
+                var entry = firstEntry
+                for _ in 0..<memberCount {
+                    let key = tape.entries[entry]
+                    if key.isPlainASCII {
+                        let start = key.offset &+ 1
+                        let length = key.end &- 1 &- start
+                        if length == nameLength {
+                            if length == 0 {
+                                found = entry &+ 1
+                            } else if let tapeBase = tapeBuffer.baseAddress, let nameBase = utf8.baseAddress,
+                                unsafe JSONTape.bytesEqual(tapeBase, start: start, nameBase, length: length)
+                            {
+                                found = entry &+ 1
+                            }
+                        }
+                    } else if (try? tape.string(at: entry)) == name {
+                        found = entry &+ 1
+                    }
+                    entry = tape.entries[entry &+ 1].next
+                }
+                return found
+            }
+            #else
+            return unsafe tape.bytes.withUnsafeBufferPointer { tapeBuffer in
+                var found: Int?
+                var entry = firstEntry
+                for _ in 0..<memberCount {
+                    let key = tape.entries[entry]
+                    if key.isPlainASCII {
+                        let start = key.offset &+ 1
+                        let length = key.end &- 1 &- start
+                        if length == nameLength {
+                            if length == 0 {
+                                found = entry &+ 1
+                            } else if let tapeBase = tapeBuffer.baseAddress, let nameBase = utf8.baseAddress,
+                                unsafe JSONTape.bytesEqual(tapeBase, start: start, nameBase, length: length)
+                            {
+                                found = entry &+ 1
+                            }
+                        }
+                    } else if (try? tape.string(at: entry)) == name {
+                        found = entry &+ 1
+                    }
+                    entry = tape.entries[entry &+ 1].next
+                }
+                return found
+            }
+            #endif
         }
-        return found
     }
 
     var allKeys: [Key] {
@@ -376,24 +516,58 @@ private struct TapeKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtoco
 
     func child(_ key: Key) throws -> TapeDecoder {
         guard let entry = valueEntry(key.stringValue) else {
-            throw DecodingError.keyNotFound(
-                key,
-                .init(codingPath: codingPath, debugDescription: "No value associated with key '\(key.stringValue)'."))
+            throw keyNotFound(key)
         }
-        return decoder.child(entry, in: codingPath, at: .key(key))
+        return decoder.child(entry, in: decoder.path.node, at: .key(key))
     }
 
-    func decodeNil(forKey key: Key) throws -> Bool { try child(key).kind == .null }
-    func decode(_ type: Bool.Type, forKey key: Key) throws -> Bool { try child(key).valueDecoder().decodeBool() }
+    private func keyNotFound(_ key: Key) -> DecodingError {
+        DecodingError.keyNotFound(
+            key,
+            .init(codingPath: codingPath, debugDescription: "No value associated with key '\(key.stringValue)'."))
+    }
+
+    private func requiredEntry(_ key: Key) throws -> Int {
+        guard let entry = valueEntry(key.stringValue) else { throw keyNotFound(key) }
+        return entry
+    }
+
+    func decodeNil(forKey key: Key) throws -> Bool {
+        let entry = try requiredEntry(key)
+        return decoder.tape.entries[entry].kind == .null
+    }
+
+    func decode(_ type: Bool.Type, forKey key: Key) throws -> Bool {
+        let entry = try requiredEntry(key)
+        let tape = decoder.tape
+        if tape.entries[entry].kind == .bool {
+            return tape.bytes[tape.entries[entry].offset] == UInt8(ascii: "t")
+        }
+        return try decoder.child(entry, in: decoder.path.node, at: .key(key)).decodeBool()
+    }
+
     func decode(_ type: String.Type, forKey key: Key) throws -> String {
-        try child(key).decodeString()
+        let entry = try requiredEntry(key)
+        let tape = decoder.tape
+        if tape.entries[entry].kind == .string {
+            return try tape.string(at: entry)
+        }
+        return try decoder.child(entry, in: decoder.path.node, at: .key(key)).decodeString()
     }
+
     func decode(_ type: Double.Type, forKey key: Key) throws -> Double {
-        try child(key).valueDecoder().decodeDouble()
+        let entry = try requiredEntry(key)
+        let tape = decoder.tape
+        if tape.entries[entry].kind == .number, let value = tape.double(at: entry) {
+            return value
+        }
+        return try decoder.child(entry, in: decoder.path.node, at: .key(key)).decodeDouble()
     }
+
     func decode(_ type: Float.Type, forKey key: Key) throws -> Float {
-        Float(try child(key).valueDecoder().decodeDouble())
+        Float(try decode(Double.self, forKey: key))
     }
+
     func decode(_ type: Int.Type, forKey key: Key) throws -> Int { try integer(type, key) }
     func decode(_ type: Int8.Type, forKey key: Key) throws -> Int8 { try integer(type, key) }
     func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 { try integer(type, key) }
@@ -407,12 +581,18 @@ private struct TapeKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtoco
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T { try child(key).decode(type) }
 
     private func integer<I: FixedWidthInteger>(_ type: I.Type, _ key: Key) throws -> I {
-        try child(key).valueDecoder().decodeInteger(type)
+        let entry = try requiredEntry(key)
+        let tape = decoder.tape
+        let e = tape.entries[entry]
+        if e.kind == .number, e.isPlainASCII, let int = tape.integer(at: entry), let result = I(exactly: int) {
+            return result
+        }
+        return try decoder.child(entry, in: decoder.path.node, at: .key(key)).decodeInteger(type)
     }
 
     func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T? {
         guard let entry = valueEntry(key.stringValue), decoder.tape.entries[entry].kind != .null else { return nil }
-        return try decoder.child(entry, in: codingPath, at: .key(key)).decode(type)
+        return try decoder.child(entry, in: decoder.path.node, at: .key(key)).decode(type)
     }
 
     func nestedContainer<NestedKey: CodingKey>(
@@ -430,7 +610,7 @@ private struct TapeKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtoco
 
     /// The decoder of a member, or of `null` when there is no such member.
     private func superDecoder(named key: any CodingKey) -> any Decoder {
-        let path = LazyCodingPath(parent: codingPath, last: .key(key))
+        let path = LazyCodingPath(parent: decoder.path.node, last: .key(key))
         guard let entry = valueEntry(key.stringValue) else {
             return ValueDecoder(value: .null, path: path, anyUserInfo: decoder.userInfo)
         }
@@ -440,53 +620,127 @@ private struct TapeKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtoco
 
 private struct TapeUnkeyedContainer: UnkeyedDecodingContainer {
     let decoder: TapeDecoder
-    let codingPath: [any CodingKey]
     let count: Int?
     var currentIndex = 0
     /// The entry of the element at `currentIndex`.
     private var currentEntry: Int
+    private var cachedNode: LazyCodingPath.Node?
+    private var hasCachedNode = false
 
-    init(decoder: TapeDecoder, codingPath: [any CodingKey]) {
+    init(decoder: TapeDecoder) {
         self.decoder = decoder
-        self.codingPath = codingPath
         count = decoder.tape.entries[decoder.entry].count
         currentEntry = decoder.entry + 1
     }
 
+    var codingPath: [any CodingKey] { decoder.codingPath }
     var isAtEnd: Bool { currentIndex >= count! }
+
+    private mutating func containerNode() -> LazyCodingPath.Node? {
+        if !hasCachedNode {
+            cachedNode = decoder.path.node
+            hasCachedNode = true
+        }
+        return cachedNode
+    }
 
     mutating func next() throws -> TapeDecoder {
         guard !isAtEnd else {
             throw DecodingError.valueNotFound(
                 Any.self, .init(codingPath: codingPath, debugDescription: "Unkeyed container is at end."))
         }
-        let child = decoder.child(currentEntry, in: codingPath, at: .index(currentIndex))
+        let child = decoder.child(currentEntry, in: containerNode(), at: .index(currentIndex))
         currentEntry = decoder.tape.entries[currentEntry].next
         currentIndex += 1
         return child
     }
 
+    private mutating func advance() {
+        currentEntry = decoder.tape.entries[currentEntry].next
+        currentIndex += 1
+    }
+
     mutating func decodeNil() throws -> Bool {
         guard !isAtEnd, decoder.tape.entries[currentEntry].kind == .null else { return false }
-        _ = try next()
+        advance()
         return true
     }
 
-    mutating func decode(_ type: Bool.Type) throws -> Bool { try next().valueDecoder().decodeBool() }
-    mutating func decode(_ type: String.Type) throws -> String { try next().decodeString() }
-    mutating func decode(_ type: Double.Type) throws -> Double { try next().valueDecoder().decodeDouble() }
-    mutating func decode(_ type: Float.Type) throws -> Float { Float(try next().valueDecoder().decodeDouble()) }
-    mutating func decode(_ type: Int.Type) throws -> Int { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int8.Type) throws -> Int8 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int16.Type) throws -> Int16 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int32.Type) throws -> Int32 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int64.Type) throws -> Int64 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt.Type) throws -> UInt { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt8.Type) throws -> UInt8 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt16.Type) throws -> UInt16 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt32.Type) throws -> UInt32 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt64.Type) throws -> UInt64 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode<T: Decodable>(_ type: T.Type) throws -> T { try next().decode(type) }
+    mutating func decode(_ type: Bool.Type) throws -> Bool {
+        let tape = decoder.tape
+        if !isAtEnd, tape.entries[currentEntry].kind == .bool {
+            let result = tape.bytes[tape.entries[currentEntry].offset] == UInt8(ascii: "t")
+            advance()
+            return result
+        }
+        return try next().decodeBool()
+    }
+
+    mutating func decode(_ type: String.Type) throws -> String {
+        let tape = decoder.tape
+        if !isAtEnd, tape.entries[currentEntry].kind == .string {
+            let result = try tape.string(at: currentEntry)
+            advance()
+            return result
+        }
+        return try next().decodeString()
+    }
+
+    mutating func decode(_ type: Double.Type) throws -> Double {
+        let tape = decoder.tape
+        if !isAtEnd, tape.entries[currentEntry].kind == .number, let result = tape.double(at: currentEntry) {
+            advance()
+            return result
+        }
+        return try next().decodeDouble()
+    }
+
+    mutating func decode(_ type: Float.Type) throws -> Float { Float(try decode(Double.self)) }
+    mutating func decode(_ type: Int.Type) throws -> Int { try integer(type) }
+    mutating func decode(_ type: Int8.Type) throws -> Int8 { try integer(type) }
+    mutating func decode(_ type: Int16.Type) throws -> Int16 { try integer(type) }
+    mutating func decode(_ type: Int32.Type) throws -> Int32 { try integer(type) }
+    mutating func decode(_ type: Int64.Type) throws -> Int64 { try integer(type) }
+    mutating func decode(_ type: UInt.Type) throws -> UInt { try integer(type) }
+    mutating func decode(_ type: UInt8.Type) throws -> UInt8 { try integer(type) }
+    mutating func decode(_ type: UInt16.Type) throws -> UInt16 { try integer(type) }
+    mutating func decode(_ type: UInt32.Type) throws -> UInt32 { try integer(type) }
+    mutating func decode(_ type: UInt64.Type) throws -> UInt64 { try integer(type) }
+
+    private mutating func integer<I: FixedWidthInteger>(_ type: I.Type) throws -> I {
+        let tape = decoder.tape
+        if !isAtEnd {
+            let e = tape.entries[currentEntry]
+            if e.kind == .number, e.isPlainASCII, let int = tape.integer(at: currentEntry),
+                let result = I(exactly: int)
+            {
+                advance()
+                return result
+            }
+        }
+        return try next().decodeInteger(type)
+    }
+
+    mutating func decode<T: Decodable>(_ type: T.Type) throws -> T {
+        if !isAtEnd {
+            if type == String.self { return try decode(String.self) as! T }
+            if type == String?.self {
+                let tape = decoder.tape
+                let kind = tape.entries[currentEntry].kind
+                if kind == .null {
+                    advance()
+                    let value: String? = nil
+                    return value as! T
+                }
+                if kind == .string {
+                    let value: String? = try tape.string(at: currentEntry)
+                    advance()
+                    return value as! T
+                }
+            }
+        }
+        return try next().decode(type)
+    }
 
     mutating func nestedContainer<NestedKey: CodingKey>(
         keyedBy type: NestedKey.Type
@@ -506,19 +760,19 @@ private struct TapeSingleValueContainer: SingleValueDecodingContainer {
     var codingPath: [any CodingKey] { decoder.codingPath }
 
     func decodeNil() -> Bool { decoder.kind == .null }
-    func decode(_ type: Bool.Type) throws -> Bool { try decoder.valueDecoder().decodeBool() }
+    func decode(_ type: Bool.Type) throws -> Bool { try decoder.decodeBool() }
     func decode(_ type: String.Type) throws -> String { try decoder.decodeString() }
-    func decode(_ type: Double.Type) throws -> Double { try decoder.valueDecoder().decodeDouble() }
-    func decode(_ type: Float.Type) throws -> Float { Float(try decoder.valueDecoder().decodeDouble()) }
-    func decode(_ type: Int.Type) throws -> Int { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int8.Type) throws -> Int8 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int16.Type) throws -> Int16 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int32.Type) throws -> Int32 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int64.Type) throws -> Int64 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt.Type) throws -> UInt { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt8.Type) throws -> UInt8 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt16.Type) throws -> UInt16 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt32.Type) throws -> UInt32 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt64.Type) throws -> UInt64 { try decoder.valueDecoder().decodeInteger(type) }
+    func decode(_ type: Double.Type) throws -> Double { try decoder.decodeDouble() }
+    func decode(_ type: Float.Type) throws -> Float { Float(try decoder.decodeDouble()) }
+    func decode(_ type: Int.Type) throws -> Int { try decoder.decodeInteger(type) }
+    func decode(_ type: Int8.Type) throws -> Int8 { try decoder.decodeInteger(type) }
+    func decode(_ type: Int16.Type) throws -> Int16 { try decoder.decodeInteger(type) }
+    func decode(_ type: Int32.Type) throws -> Int32 { try decoder.decodeInteger(type) }
+    func decode(_ type: Int64.Type) throws -> Int64 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt.Type) throws -> UInt { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt8.Type) throws -> UInt8 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt16.Type) throws -> UInt16 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt32.Type) throws -> UInt32 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt64.Type) throws -> UInt64 { try decoder.decodeInteger(type) }
     func decode<T: Decodable>(_ type: T.Type) throws -> T { try decoder.decode(type) }
 }

@@ -101,21 +101,40 @@ struct JSONTextParser {
         case UInt8(ascii: "{"): return try parseObject(bytes)
         case UInt8(ascii: "["): return try parseArray(bytes)
         case UInt8(ascii: "\""): return .string(try parseString(bytes))
-        case UInt8(ascii: "t"): try expectLiteral(bytes, "true"); return .bool(true)
-        case UInt8(ascii: "f"): try expectLiteral(bytes, "false"); return .bool(false)
-        case UInt8(ascii: "n"): try expectLiteral(bytes, "null"); return .null
+        case UInt8(ascii: "t"): try expectTrue(bytes); return .bool(true)
+        case UInt8(ascii: "f"): try expectFalse(bytes); return .bool(false)
+        case UInt8(ascii: "n"): try expectNull(bytes); return .null
         case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): return try parseNumber(bytes)
         default: throw fail("unexpected character")
         }
     }
 
-    mutating func expectLiteral(_ bytes: Span<UInt8>, _ literal: String) throws(JSONValue.ParseError) {
-        let count = literal.utf8.count
-        guard index + count <= bytes.count else { throw fail("invalid literal") }
-        for (offset, byte) in literal.utf8.enumerated() where bytes[index + offset] != byte {
-            throw fail("invalid literal")
-        }
-        index += count
+    mutating func expectTrue(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) {
+        guard bytes.count - index >= 4,
+            bytes[index &+ 1] == UInt8(ascii: "r"),
+            bytes[index &+ 2] == UInt8(ascii: "u"),
+            bytes[index &+ 3] == UInt8(ascii: "e")
+        else { throw fail("invalid literal") }
+        index &+= 4
+    }
+
+    mutating func expectFalse(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) {
+        guard bytes.count - index >= 5,
+            bytes[index &+ 1] == UInt8(ascii: "a"),
+            bytes[index &+ 2] == UInt8(ascii: "l"),
+            bytes[index &+ 3] == UInt8(ascii: "s"),
+            bytes[index &+ 4] == UInt8(ascii: "e")
+        else { throw fail("invalid literal") }
+        index &+= 5
+    }
+
+    mutating func expectNull(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) {
+        guard bytes.count - index >= 4,
+            bytes[index &+ 1] == UInt8(ascii: "u"),
+            bytes[index &+ 2] == UInt8(ascii: "l"),
+            bytes[index &+ 3] == UInt8(ascii: "l")
+        else { throw fail("invalid literal") }
+        index &+= 4
     }
 
     mutating func parseObject(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> JSONValue {
@@ -236,6 +255,106 @@ struct JSONTextParser {
 
     func isDigit(_ byte: UInt8) -> Bool { byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9") }
 
+    /// The index (`0..<16`) of the first true lane in a 16-byte SIMD mask, or `nil` if all lanes are false.
+    @inline(__always)
+    private static func firstMatchingLane(_ mask: SIMDMask<SIMD16<Int8>>) -> Int? {
+        let maskBytes = SIMD16<UInt8>(repeating: 0).replacing(with: SIMD16<UInt8>(repeating: 0xFF), where: mask)
+        // Safety: `SIMD16<UInt8>` and `SIMD2<UInt64>` are both 16-byte fixed-layout SIMD storage types.
+        let halves = unsafe unsafeBitCast(maskBytes, to: SIMD2<UInt64>.self)
+        if halves[0] != 0 {
+            #if _endian(little)
+            return halves[0].trailingZeroBitCount &>> 3
+            #else
+            return halves[0].leadingZeroBitCount &>> 3
+            #endif
+        }
+        if halves[1] != 0 {
+            #if _endian(little)
+            return 8 &+ (halves[1].trailingZeroBitCount &>> 3)
+            #else
+            return 8 &+ (halves[1].leadingZeroBitCount &>> 3)
+            #endif
+        }
+        return nil
+    }
+
+    /// Scans from `start` past ordinary string bytes (neither `"`, `\`, nor control `< 0x20`), 16 bytes at a time.
+    @inline(__always)
+    static func nextStringSpecial(_ bytes: Span<UInt8>, from start: Int) -> Int {
+        // Safety: `buffer` is valid for the closure; `index` stays within `0...count`, and every 16-byte load is
+        // guarded by `count - index >= 16`.
+        #if compiler(>=6.4)
+        bytes.withUnsafeBufferPointer { buffer in
+            unsafe scanStringSpecial(buffer, from: start)
+        }
+        #else
+        unsafe bytes.withUnsafeBufferPointer { buffer in
+            unsafe scanStringSpecial(buffer, from: start)
+        }
+        #endif
+    }
+
+    @inline(__always)
+    private static func scanStringSpecial(_ buffer: UnsafeBufferPointer<UInt8>, from start: Int) -> Int {
+        let count = buffer.count
+        guard start >= 0, start < count, let base = buffer.baseAddress else { return min(max(start, 0), count) }
+        var index = start
+        let quote = SIMD16<UInt8>(repeating: UInt8(ascii: "\""))
+        let slash = SIMD16<UInt8>(repeating: UInt8(ascii: "\\"))
+        let controlLimit = SIMD16<UInt8>(repeating: 0x20)
+        while count &- index >= 16 {
+            let chunk = unsafe UnsafeRawPointer(base.advanced(by: index)).loadUnaligned(as: SIMD16<UInt8>.self)
+            let special = (chunk .== quote) .| (chunk .== slash) .| (chunk .< controlLimit)
+            if let lane = firstMatchingLane(special) { return index &+ lane }
+            index &+= 16
+        }
+        while index < count {
+            let byte = unsafe base[index]
+            if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "\\") || byte < 0x20 { return index }
+            index &+= 1
+        }
+        return count
+    }
+
+    /// Scans from `start` past plain ASCII string bytes (`0x20..<0x80`, neither `"` nor `\`), 16 bytes at a time.
+    @inline(__always)
+    static func nextNonPlainASCIIStringByte(_ bytes: Span<UInt8>, from start: Int) -> Int {
+        // Safety: `buffer` is valid for the closure; `index` stays within `0...count`, and every 16-byte load is
+        // guarded by `count - index >= 16`.
+        #if compiler(>=6.4)
+        bytes.withUnsafeBufferPointer { buffer in
+            unsafe scanNonPlainASCIIStringByte(buffer, from: start)
+        }
+        #else
+        unsafe bytes.withUnsafeBufferPointer { buffer in
+            unsafe scanNonPlainASCIIStringByte(buffer, from: start)
+        }
+        #endif
+    }
+
+    @inline(__always)
+    private static func scanNonPlainASCIIStringByte(_ buffer: UnsafeBufferPointer<UInt8>, from start: Int) -> Int {
+        let count = buffer.count
+        guard start >= 0, start < count, let base = buffer.baseAddress else { return min(max(start, 0), count) }
+        var index = start
+        let quote = SIMD16<UInt8>(repeating: UInt8(ascii: "\""))
+        let slash = SIMD16<UInt8>(repeating: UInt8(ascii: "\\"))
+        let controlOffset = SIMD16<UInt8>(repeating: 0x20)
+        let asciiSpan = SIMD16<UInt8>(repeating: 0x60)
+        while count &- index >= 16 {
+            let chunk = unsafe UnsafeRawPointer(base.advanced(by: index)).loadUnaligned(as: SIMD16<UInt8>.self)
+            let special = (chunk .== quote) .| (chunk .== slash) .| ((chunk &- controlOffset) .>= asciiSpan)
+            if let lane = firstMatchingLane(special) { return index &+ lane }
+            index &+= 16
+        }
+        while index < count {
+            let byte = unsafe base[index]
+            if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "\\") || (byte &- 0x20) >= 0x60 { return index }
+            index &+= 1
+        }
+        return count
+    }
+
     /// A string without escapes is decoded once from its bytes. With escapes, the unescaped UTF-8 is gathered in
     /// a buffer and decoded once, rather than appended scalar by scalar.
     mutating func parseString(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> String {
@@ -253,7 +372,9 @@ struct JSONTextParser {
             }
             #endif
         }
-        while index < bytes.count {
+        while true {
+            index = Self.nextStringSpecial(bytes, from: index)
+            guard index < bytes.count else { throw fail("unterminated string") }
             let byte = bytes[index]
             if byte == UInt8(ascii: "\"") {
                 defer { index += 1 }
@@ -264,45 +385,41 @@ struct JSONTextParser {
                 return String(decoding: unescaped, as: UTF8.self)
             }
             if byte < 0x20 { throw fail("unescaped control character in string") }
-            if byte == UInt8(ascii: "\\") {
-                hasEscapes = true
-                flushRun(index)
-                index += 1
-                guard index < bytes.count else { throw fail("unterminated escape") }
-                let escaped = bytes[index]
-                index += 1
-                switch escaped {
-                case UInt8(ascii: "\""), UInt8(ascii: "\\"), UInt8(ascii: "/"): unescaped.append(escaped)
-                case UInt8(ascii: "b"): unescaped.append(0x08)
-                case UInt8(ascii: "f"): unescaped.append(0x0C)
-                case UInt8(ascii: "n"): unescaped.append(0x0A)
-                case UInt8(ascii: "r"): unescaped.append(0x0D)
-                case UInt8(ascii: "t"): unescaped.append(0x09)
-                case UInt8(ascii: "u"):
-                    let high = try parseHex4(bytes)
-                    if (0xD800...0xDBFF).contains(high) {
-                        guard index + 1 < bytes.count, bytes[index] == UInt8(ascii: "\\"),
-                            bytes[index + 1] == UInt8(ascii: "u")
-                        else { throw fail("unpaired surrogate") }
-                        index += 2
-                        let low = try parseHex4(bytes)
-                        guard (0xDC00...0xDFFF).contains(low) else { throw fail("invalid low surrogate") }
-                        let value = 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
-                        unescaped.append(contentsOf: UTF8.encode(Unicode.Scalar(value)!)!)
-                    } else if (0xDC00...0xDFFF).contains(high) {
-                        throw fail("unpaired surrogate")
-                    } else {
-                        unescaped.append(contentsOf: UTF8.encode(Unicode.Scalar(high)!)!)
-                    }
-                default:
-                    throw fail("invalid escape sequence")
-                }
-                runStart = index
-                continue
-            }
+            // Must be `\\`.
+            hasEscapes = true
+            flushRun(index)
             index += 1
+            guard index < bytes.count else { throw fail("unterminated escape") }
+            let escaped = bytes[index]
+            index += 1
+            switch escaped {
+            case UInt8(ascii: "\""), UInt8(ascii: "\\"), UInt8(ascii: "/"): unescaped.append(escaped)
+            case UInt8(ascii: "b"): unescaped.append(0x08)
+            case UInt8(ascii: "f"): unescaped.append(0x0C)
+            case UInt8(ascii: "n"): unescaped.append(0x0A)
+            case UInt8(ascii: "r"): unescaped.append(0x0D)
+            case UInt8(ascii: "t"): unescaped.append(0x09)
+            case UInt8(ascii: "u"):
+                let high = try parseHex4(bytes)
+                if (0xD800...0xDBFF).contains(high) {
+                    guard index + 1 < bytes.count, bytes[index] == UInt8(ascii: "\\"),
+                        bytes[index + 1] == UInt8(ascii: "u")
+                    else { throw fail("unpaired surrogate") }
+                    index += 2
+                    let low = try parseHex4(bytes)
+                    guard (0xDC00...0xDFFF).contains(low) else { throw fail("invalid low surrogate") }
+                    let value = 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+                    unescaped.append(contentsOf: UTF8.encode(Unicode.Scalar(value)!)!)
+                } else if (0xDC00...0xDFFF).contains(high) {
+                    throw fail("unpaired surrogate")
+                } else {
+                    unescaped.append(contentsOf: UTF8.encode(Unicode.Scalar(high)!)!)
+                }
+            default:
+                throw fail("invalid escape sequence")
+            }
+            runStart = index
         }
-        throw fail("unterminated string")
     }
 
     mutating func parseHex4(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> UInt32 {
