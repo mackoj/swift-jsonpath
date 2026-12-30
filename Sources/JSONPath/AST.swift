@@ -15,10 +15,32 @@ extension JSONPath {
         }
 
         var root: Root
-        var segments: [Segment]
+        var segments: [Segment] {
+            didSet { recomputeFlags() }
+        }
 
         /// RFC 9535 singular query: only child segments with a single name or index selector.
-        var isSingular: Bool {
+        private(set) var isSingular: Bool
+        /// Jayway: a path is definite when it can only produce a single value.
+        private(set) var isDefinite: Bool
+        /// Whether any segment is a Jayway path function.
+        private(set) var hasFunctionSegment: Bool
+
+        init(root: Root, segments: [Segment]) {
+            self.root = root
+            self.segments = segments
+            self.isSingular = Self.computeIsSingular(segments)
+            self.isDefinite = Self.computeIsDefinite(segments)
+            self.hasFunctionSegment = Self.computeHasFunctionSegment(segments)
+        }
+
+        private mutating func recomputeFlags() {
+            isSingular = Self.computeIsSingular(segments)
+            isDefinite = Self.computeIsDefinite(segments)
+            hasFunctionSegment = Self.computeHasFunctionSegment(segments)
+        }
+
+        private static func computeIsSingular(_ segments: [Segment]) -> Bool {
             segments.allSatisfy { segment in
                 guard case .child(let selectors) = segment, selectors.count == 1 else { return false }
                 switch selectors[0] {
@@ -28,9 +50,14 @@ extension JSONPath {
             }
         }
 
-        /// Jayway: a path is definite when it can only produce a single value.
-        var isDefinite: Bool {
+        private static func computeIsDefinite(_ segments: [Segment]) -> Bool {
             segments.allSatisfy { $0.isDefinite }
+        }
+
+        private static func computeHasFunctionSegment(_ segments: [Segment]) -> Bool {
+            segments.contains {
+                if case .function = $0 { true } else { false }
+            }
         }
     }
 
@@ -57,11 +84,15 @@ extension JSONPath {
     }
 
     enum Selector: Hashable, Sendable {
-        case name(String, QuoteStyle)
+        case name(String, QuoteStyle, isASCII: Bool)
         case wildcard
         case index(Int)
         case slice(start: Int?, end: Int?, step: Int?)
         case filter(FilterExpression)
+
+        static func name(_ value: String, _ quote: QuoteStyle) -> Selector {
+            .name(value, quote, isASCII: value.utf8.allSatisfy { $0 < 0x80 })
+        }
     }
 
     indirect enum FilterExpression: Hashable, Sendable {
@@ -203,7 +234,7 @@ extension JSONPath {
 extension JSONPath.Selector {
     var jaywayDescription: String {
         switch self {
-        case .name(let name, let style): JSONPath.quoted(name, style == .double ? .double : .single)
+        case .name(let name, let style, _): JSONPath.quoted(name, style == .double ? .double : .single)
         case .wildcard: "*"
         case .index(let index): String(index)
         case .slice(let start, let end, let step):
@@ -214,7 +245,7 @@ extension JSONPath.Selector {
 
     var rfcDescription: String {
         switch self {
-        case .name(let name, _): JSONPath.quoted(name, .single)
+        case .name(let name, _, _): JSONPath.quoted(name, .single)
         case .wildcard: "*"
         case .index(let index): String(index)
         case .slice(let start, let end, let step):

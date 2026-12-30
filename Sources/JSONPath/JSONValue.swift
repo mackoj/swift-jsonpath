@@ -59,6 +59,21 @@ extension JSONValue {
         return entry.value
     }
 
+    /// Faster variant when the caller already knows whether `name` is pure ASCII.
+    ///
+    /// The only non-ASCII Unicode scalars canonically equivalent to ASCII (`U+037E` == `;`, `U+1FEF` == `` ` ``,
+    /// `U+212A` == `K`) each take more UTF-8 bytes than their ASCII counterpart, so once `entry.key == name` holds,
+    /// equal UTF-8 byte count guarantees code-point equality for any ASCII `name`.
+    func member(_ name: String, isASCII: Bool) -> JSONValue? {
+        guard case .object(let object) = self, let entry = object.entry(forKey: name) else { return nil }
+        if isASCII {
+            guard entry.key.utf8.count == name.utf8.count else { return nil }
+        } else {
+            guard entry.key.unicodeScalars.elementsEqual(name.unicodeScalars) else { return nil }
+        }
+        return entry.value
+    }
+
     /// Array element lookup. Returns `nil` for non-arrays or out-of-range indices.
     public subscript(index: Int) -> JSONValue? {
         guard let array = arrayValue, array.indices.contains(index) else { return nil }

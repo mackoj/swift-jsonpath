@@ -10,34 +10,90 @@ struct RFC9535Evaluator {
     func evaluate(
         _ query: JSONPath.Query, current: JSONValue, tracksLocations: Bool = false
     ) throws(JSONPath.EvaluationError) -> [Node] {
+        if !tracksLocations, query.isSingular {
+            guard let value = singularValue(query, current: current) else { return [] }
+            return [Node(location: nil, value: value)]
+        }
         var nodes = [Node(location: tracksLocations ? .root : nil, value: query.root == .root ? root : current)]
+        var next: [Node] = []
         for segment in query.segments {
-            var next: [Node] = []
+            next.removeAll(keepingCapacity: true)
             switch segment {
             case .child(let selectors):
                 for node in nodes { apply(selectors, to: node, into: &next) }
             case .descendant(let selectors):
-                for node in nodes { descend(selectors, from: node, into: &next) }
+                if selectors.count == 1, case .name(let name, _, let isASCII) = selectors[0] {
+                    for node in nodes { descendName(name, isASCII: isASCII, from: node, into: &next) }
+                } else {
+                    for node in nodes { descend(selectors, from: node, into: &next) }
+                }
             case .function:
                 throw JSONPath.EvaluationError("Path functions are not part of RFC 9535")
             }
-            nodes = next
+            swap(&nodes, &next)
         }
         return nodes
+    }
+
+    /// Walks a singular query (child segments with a single `.name` or `.index` selector) without allocating `[Node]`.
+    func singularValue(_ query: JSONPath.Query, current: JSONValue) -> JSONValue? {
+        var value = query.root == .root ? root : current
+        for segment in query.segments {
+            guard case .child(let selectors) = segment, selectors.count == 1 else { return nil }
+            switch selectors[0] {
+            case .name(let name, _, let isASCII):
+                guard let next = value.member(name, isASCII: isASCII) else { return nil }
+                value = next
+            case .index(let index):
+                guard case .array(let array) = value else { return nil }
+                let resolved = index < 0 ? array.count + index : index
+                guard array.indices.contains(resolved) else { return nil }
+                value = array[resolved]
+            default:
+                return nil
+            }
+        }
+        return value
     }
 
     func descend(_ selectors: [JSONPath.Selector], from node: Node, into results: inout [Node]) {
         apply(selectors, to: node, into: &results)
         switch node.value {
         case .object(let object):
-            for (key, child) in object {
+            for (key, child) in object where child.isStructured {
                 descend(
                     selectors, from: Node(location: node.location?.appending(.name(key)), value: child), into: &results)
             }
         case .array(let array):
-            for (index, child) in array.enumerated() {
+            for (index, child) in array.enumerated() where child.isStructured {
                 descend(
                     selectors, from: Node(location: node.location?.appending(.index(index)), value: child),
+                    into: &results)
+            }
+        default:
+            break
+        }
+    }
+
+    func descendName(_ name: String, isASCII: Bool, from node: Node, into results: inout [Node]) {
+        switch node.value {
+        case .object(let object):
+            if let entry = object.entry(forKey: name),
+                isASCII
+                    ? entry.key.utf8.count == name.utf8.count
+                    : entry.key.unicodeScalars.elementsEqual(name.unicodeScalars)
+            {
+                results.append(Node(location: node.location?.appending(.name(name)), value: entry.value))
+            }
+            for (key, child) in object where child.isStructured {
+                descendName(
+                    name, isASCII: isASCII, from: Node(location: node.location?.appending(.name(key)), value: child),
+                    into: &results)
+            }
+        case .array(let array):
+            for (index, child) in array.enumerated() where child.isStructured {
+                descendName(
+                    name, isASCII: isASCII, from: Node(location: node.location?.appending(.index(index)), value: child),
                     into: &results)
             }
         default:
@@ -56,8 +112,8 @@ struct RFC9535Evaluator {
             Node(location: node.location?.appending(element), value: value)
         }
         switch selector {
-        case .name(let name, _):
-            if let value = node.value.member(name) {
+        case .name(let name, _, let isASCII):
+            if let value = node.value.member(name, isASCII: isASCII) {
                 results.append(child(.name(name), value))
             }
         case .wildcard:
@@ -95,21 +151,156 @@ struct RFC9535Evaluator {
     }
 
     /// RFC 9535 §2.3.4.2.2 slice semantics.
-    static func sliceIndices(count: Int, start: Int?, end: Int?, step: Int?) -> [Int] {
+    static func sliceIndices(count: Int, start: Int?, end: Int?, step: Int?) -> StrideTo<Int> {
         let step = step ?? 1
-        guard step != 0 else { return [] }
+        guard step != 0 else { return stride(from: 0, to: 0, by: 1) }
         func normalize(_ i: Int) -> Int { i >= 0 ? i : count + i }
         if step > 0 {
             let lower = min(max(normalize(start ?? 0), 0), count)
             let upper = min(max(normalize(end ?? count), 0), count)
-            guard lower < upper else { return [] }
-            return Array(stride(from: lower, to: upper, by: step))
+            guard lower < upper else { return stride(from: 0, to: 0, by: 1) }
+            return stride(from: lower, to: upper, by: min(step, upper - lower))
         } else {
             let upper = min(max(start.map(normalize) ?? count - 1, -1), count - 1)
             let lower = min(max(end.map(normalize) ?? -1, -1), count - 1)
-            guard lower < upper else { return [] }
-            return Array(stride(from: upper, to: lower, by: step))
+            guard lower < upper else { return stride(from: 0, to: 0, by: 1) }
+            return stride(from: upper, to: lower, by: max(step, lower - upper))
         }
+    }
+
+    // MARK: - Zero-allocation query visitors
+
+    func exists(_ query: JSONPath.Query, current: JSONValue) -> Bool {
+        if query.isSingular {
+            if case .some = singularValue(query, current: current) { return true }
+            return false
+        }
+        var found = false
+        let start = query.root == .root ? root : current
+        _ = try? visitNodes(query.segments[...], value: start) { _ in
+            found = true
+            return false
+        }
+        return found
+    }
+
+    func countNodes(_ query: JSONPath.Query, current: JSONValue) throws(JSONPath.EvaluationError) -> Int {
+        if query.isSingular {
+            if case .some = singularValue(query, current: current) { return 1 }
+            return 0
+        }
+        var count = 0
+        let start = query.root == .root ? root : current
+        _ = try visitNodes(query.segments[...], value: start) { _ in
+            count += 1
+            return true
+        }
+        return count
+    }
+
+    /// The unique value selected by `query`, or `nil` when it selects zero or more than one node.
+    func singleNodeValue(_ query: JSONPath.Query, current: JSONValue) throws(JSONPath.EvaluationError) -> JSONValue? {
+        if query.isSingular { return singularValue(query, current: current) }
+        var found: JSONValue?
+        var multiple = false
+        let start = query.root == .root ? root : current
+        _ = try visitNodes(query.segments[...], value: start) { value in
+            if found != nil {
+                multiple = true
+                return false
+            }
+            found = value
+            return true
+        }
+        return multiple ? nil : found
+    }
+
+    /// Visits matching values in document order without allocating `[Node]`. Stops early when `body` returns `false`.
+    private func visitNodes(
+        _ segments: ArraySlice<JSONPath.Segment>, value: JSONValue, body: (JSONValue) -> Bool
+    ) throws(JSONPath.EvaluationError) -> Bool {
+        guard let segment = segments.first else { return body(value) }
+        let rest = segments.dropFirst()
+        switch segment {
+        case .child(let selectors):
+            return try visitChild(selectors, value: value, rest: rest, body: body)
+        case .descendant(let selectors):
+            return try visitDescend(selectors, value: value, rest: rest, body: body)
+        case .function:
+            throw JSONPath.EvaluationError("Path functions are not part of RFC 9535")
+        }
+    }
+
+    private func visitChild(
+        _ selectors: [JSONPath.Selector], value: JSONValue, rest: ArraySlice<JSONPath.Segment>,
+        body: (JSONValue) -> Bool
+    ) throws(JSONPath.EvaluationError) -> Bool {
+        for selector in selectors {
+            switch selector {
+            case .name(let name, _, let isASCII):
+                if let child = value.member(name, isASCII: isASCII), !(try visitNodes(rest, value: child, body: body)) {
+                    return false
+                }
+            case .wildcard:
+                switch value {
+                case .object(let object):
+                    for (_, child) in object {
+                        if !(try visitNodes(rest, value: child, body: body)) { return false }
+                    }
+                case .array(let array):
+                    for child in array {
+                        if !(try visitNodes(rest, value: child, body: body)) { return false }
+                    }
+                default: break
+                }
+            case .index(let index):
+                if case .array(let array) = value {
+                    let resolved = index < 0 ? array.count + index : index
+                    if array.indices.contains(resolved), !(try visitNodes(rest, value: array[resolved], body: body)) {
+                        return false
+                    }
+                }
+            case .slice(let start, let end, let step):
+                if case .array(let array) = value {
+                    for index in Self.sliceIndices(count: array.count, start: start, end: end, step: step) {
+                        if !(try visitNodes(rest, value: array[index], body: body)) { return false }
+                    }
+                }
+            case .filter(let expression):
+                switch value {
+                case .object(let object):
+                    for (_, child) in object where test(expression, current: child) {
+                        if !(try visitNodes(rest, value: child, body: body)) { return false }
+                    }
+                case .array(let array):
+                    for child in array where test(expression, current: child) {
+                        if !(try visitNodes(rest, value: child, body: body)) { return false }
+                    }
+                default: break
+                }
+            }
+        }
+        return true
+    }
+
+    private func visitDescend(
+        _ selectors: [JSONPath.Selector], value: JSONValue, rest: ArraySlice<JSONPath.Segment>,
+        body: (JSONValue) -> Bool
+    ) throws(JSONPath.EvaluationError) -> Bool {
+        if !(try visitChild(selectors, value: value, rest: rest, body: body)) { return false }
+        switch value {
+        case .object(let object):
+            for (_, child) in object where child.isStructured {
+                if !(try visitDescend(selectors, value: child, rest: rest, body: body)) { return false }
+            }
+        case .array(let array):
+            for child in array where child.isStructured {
+                if !(try visitDescend(selectors, value: child, rest: rest, body: body)) { return false }
+            }
+        default:
+            break
+        }
+        return true
     }
 
     // MARK: - Filters
@@ -120,8 +311,7 @@ struct RFC9535Evaluator {
         case .and(let terms): return terms.allSatisfy { test($0, current: current) }
         case .not(let inner): return !test(inner, current: current)
         case .exists(let query, let negated):
-            let exists = !((try? evaluate(query, current: current)) ?? []).isEmpty
-            return exists != negated
+            return exists(query, current: current) != negated
         case .function(let call):
             return
                 (try? RFC9535Functions.evaluateLogical(
@@ -136,8 +326,9 @@ struct RFC9535Evaluator {
         switch operand {
         case .literal(let value, _): return value
         case .query(let query):
-            guard let nodes = try? evaluate(query, current: current), nodes.count == 1 else { return nil }
-            return nodes[0].value
+            if query.isSingular { return singularValue(query, current: current) }
+            guard let result = try? singleNodeValue(query, current: current) else { return .none }
+            return result
         case .function(let call):
             return
                 (try? RFC9535Functions.evaluateValue(call, current: current, root: root, jayway: nil, regexes: regexes))
@@ -254,44 +445,56 @@ enum RFC9535Functions {
         }
     }
 
-    enum Argument {
-        case value(JSONValue?)
-        case nodes([JSONValue])
-        case logical(Bool)
+    private static func evaluateValueArgument(
+        _ argument: JSONPath.FunctionArgument, current: JSONValue, root: JSONValue, jayway: JaywayEvaluator?,
+        regexes: RegexCache
+    ) throws(JSONPath.EvaluationError) -> JSONValue? {
+        switch argument {
+        case .literal(let value, _):
+            return value
+        case .query(let query):
+            if let jayway {
+                if query.isDefinite { return try jayway.definiteValue(query, current: current) }
+                let nodes = try jayway.evaluate(query, current: current)
+                return nodes.count == 1 ? nodes[0].value : nil
+            }
+            return try RFC9535Evaluator(root: root, regexes: regexes).singleNodeValue(query, current: current)
+        case .function(let inner):
+            if resultType(of: inner) == .logical {
+                _ = try evaluateLogical(inner, current: current, root: root, jayway: jayway, regexes: regexes)
+                return nil
+            }
+            return try evaluateValue(inner, current: current, root: root, jayway: jayway, regexes: regexes)
+        case .logical:
+            return nil
+        }
     }
 
-    static func arguments(
-        _ call: JSONPath.FunctionCall, current: JSONValue, root: JSONValue, jayway: JaywayEvaluator?,
-        regexes: RegexCache
-    ) throws(JSONPath.EvaluationError) -> [Argument] {
-        let rfc = RFC9535Evaluator(root: root, regexes: regexes)
-        let parameters = signatures[call.name]?.parameters ?? []
-        return try call.arguments.enumerated().map { (index, argument) throws(JSONPath.EvaluationError) -> Argument in
-            let parameter = index < parameters.count ? parameters[index] : .value
+    /// Evaluates unused or non-well-typed arguments (possible in Jayway filters and path functions) so any
+    /// `EvaluationError` still propagates in left-to-right order without allocating on well-typed calls.
+    private static func drainArguments(
+        _ arguments: ArraySlice<JSONPath.FunctionArgument>, current: JSONValue, root: JSONValue,
+        jayway: JaywayEvaluator?, regexes: RegexCache
+    ) throws(JSONPath.EvaluationError) {
+        for argument in arguments {
             switch argument {
-            case .literal(let value, _):
-                return .value(value)
+            case .literal:
+                break
             case .query(let query):
-                let nodes: [JSONValue]
                 if let jayway {
-                    nodes = try jayway.evaluate(query, current: current).map(\.value)
+                    _ = try jayway.countNodes(query, current: current)
                 } else {
-                    nodes = try rfc.evaluate(query, current: current).map(\.value)
-                }
-                switch parameter {
-                case .nodes: return .nodes(nodes)
-                case .logical: return .logical(!nodes.isEmpty)
-                case .value: return .value(nodes.count == 1 ? nodes[0] : nil)
+                    _ = try RFC9535Evaluator(root: root, regexes: regexes).countNodes(query, current: current)
                 }
             case .function(let inner):
                 if resultType(of: inner) == .logical {
-                    return .logical(
-                        try evaluateLogical(inner, current: current, root: root, jayway: jayway, regexes: regexes))
+                    _ = try evaluateLogical(inner, current: current, root: root, jayway: jayway, regexes: regexes)
+                } else {
+                    _ = try evaluateValue(inner, current: current, root: root, jayway: jayway, regexes: regexes)
                 }
-                return .value(try evaluateValue(inner, current: current, root: root, jayway: jayway, regexes: regexes))
-            case .logical(let expression):
-                if let jayway { return .logical(jayway.accept(expression, current: current)) }
-                return .logical(rfc.test(expression, current: current))
+            case .logical:
+                // Both `JaywayEvaluator.accept` and `RFC9535Evaluator.test` are pure and non-throwing.
+                break
             }
         }
     }
@@ -301,10 +504,16 @@ enum RFC9535Functions {
         _ call: JSONPath.FunctionCall, current: JSONValue, root: JSONValue, jayway: JaywayEvaluator?,
         regexes: RegexCache
     ) throws(JSONPath.EvaluationError) -> JSONValue? {
-        let args = try arguments(call, current: current, root: root, jayway: jayway, regexes: regexes)
         switch call.name {
         case "length":
-            guard case .value(let value?) = args.first else { return nil }
+            guard let first = call.arguments.first else { return nil }
+            let value = try evaluateValueArgument(
+                first, current: current, root: root, jayway: jayway, regexes: regexes)
+            if call.arguments.count > 1 {
+                try drainArguments(
+                    call.arguments.dropFirst(), current: current, root: root, jayway: jayway, regexes: regexes)
+            }
+            guard let value else { return nil }
             switch value {
             case .string(let s): return .integer(s.unicodeScalars.count)
             case .array(let a): return .integer(a.count)
@@ -312,12 +521,53 @@ enum RFC9535Functions {
             default: return nil
             }
         case "count":
-            guard case .nodes(let nodes) = args.first else { return nil }
-            return .integer(nodes.count)
+            guard case .query(let query)? = call.arguments.first else {
+                if !call.arguments.isEmpty {
+                    try drainArguments(
+                        call.arguments[...], current: current, root: root, jayway: jayway, regexes: regexes)
+                }
+                return nil
+            }
+            let count: Int
+            if let jayway {
+                count = try jayway.countNodes(query, current: current)
+            } else {
+                count = try RFC9535Evaluator(root: root, regexes: regexes).countNodes(query, current: current)
+            }
+            if call.arguments.count > 1 {
+                try drainArguments(
+                    call.arguments.dropFirst(), current: current, root: root, jayway: jayway, regexes: regexes)
+            }
+            return .integer(count)
         case "value":
-            guard case .nodes(let nodes) = args.first, nodes.count == 1 else { return nil }
-            return nodes[0]
+            guard case .query(let query)? = call.arguments.first else {
+                if !call.arguments.isEmpty {
+                    try drainArguments(
+                        call.arguments[...], current: current, root: root, jayway: jayway, regexes: regexes)
+                }
+                return nil
+            }
+            let result: JSONValue?
+            if let jayway {
+                if query.isDefinite {
+                    result = try jayway.definiteValue(query, current: current)
+                } else {
+                    let nodes = try jayway.evaluate(query, current: current)
+                    result = nodes.count == 1 ? nodes[0].value : nil
+                }
+            } else {
+                result = try RFC9535Evaluator(root: root, regexes: regexes).singleNodeValue(query, current: current)
+            }
+            if call.arguments.count > 1 {
+                try drainArguments(
+                    call.arguments.dropFirst(), current: current, root: root, jayway: jayway, regexes: regexes)
+            }
+            return result
         default:
+            if !call.arguments.isEmpty {
+                try drainArguments(
+                    call.arguments[...], current: current, root: root, jayway: jayway, regexes: regexes)
+            }
             throw JSONPath.EvaluationError("Function '\(call.name)' does not return a value")
         }
     }
@@ -327,18 +577,26 @@ enum RFC9535Functions {
         _ call: JSONPath.FunctionCall, current: JSONValue, root: JSONValue, jayway: JaywayEvaluator?,
         regexes: RegexCache
     ) throws(JSONPath.EvaluationError) -> Bool {
-        let args = try arguments(call, current: current, root: root, jayway: jayway, regexes: regexes)
         switch call.name {
         case "match", "search":
-            guard args.count == 2, case .value(.string(let subject)?) = args[0],
-                case .value(.string(let pattern)?) = args[1],
-                let regex = regexes.regex("i-regexp:" + pattern, compile: { IRegexp.compile(pattern) })
-            else { return false }
-            let target = subject
-            if call.name == "match" {
-                return (try? regex.wholeMatch(in: target)) != nil
+            guard call.arguments.count == 2 else {
+                if !call.arguments.isEmpty {
+                    try drainArguments(
+                        call.arguments[...], current: current, root: root, jayway: jayway, regexes: regexes)
+                }
+                return false
             }
-            return (try? regex.firstMatch(in: target)) != nil
+            let subjectValue = try evaluateValueArgument(
+                call.arguments[0], current: current, root: root, jayway: jayway, regexes: regexes)
+            let patternValue = try evaluateValueArgument(
+                call.arguments[1], current: current, root: root, jayway: jayway, regexes: regexes)
+            guard case .string(let subject)? = subjectValue, case .string(let pattern)? = patternValue,
+                let regex = regexes.iRegexp(pattern, compile: { IRegexp.compile(pattern) })
+            else { return false }
+            if call.name == "match" {
+                return (try? regex.wholeMatch(in: subject)) != nil
+            }
+            return (try? regex.firstMatch(in: subject)) != nil
         default:
             // NodesType results convert to LogicalType: non-empty means true.
             if let value = try evaluateValue(call, current: current, root: root, jayway: jayway, regexes: regexes) {
