@@ -63,5 +63,12 @@ func serializationBenchmarks(books: [JSONValue]) {
         benchmark.startMeasurement()
         blackHole(try JSONDeserializer().deserialize(CommonStore.self, from: bytes.span.bytes))
     }
+    Benchmark("Parse JSON, large (swift-serialization)") { benchmark in
+        benchmark.startMeasurement()
+        blackHole(try JSONDeserializer().deserialize(JSONValue.self, from: bytes.span.bytes))
+    }
+    Benchmark("Print JSON as bytes, large (swift-serialization)") { _ in
+        try JSONSerializer().serialize(Fixtures.large) { output in blackHole(output.byteCount) }
+    }
 }
 #endif

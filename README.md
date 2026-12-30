@@ -245,8 +245,8 @@ let parsed = try JSONDeserializer().deserialize(JSONValue.self, from: Array(#"{"
 do, with typed `DeserializationError` and `SerializationError` values carrying a structure path. One difference comes
 from the macros, which write a `nil` property as `null` where synthesized Codable leaves the key out. The
 `SWIFT_SERIALIZATION=1 swift package --package-path Benchmarks benchmark` command adds opt-in workloads for decoding
-query results, decoding the store from text, and encoding the decoded books; run them on the target toolchain before
-making performance claims.
+query results, decoding the store from text, encoding the decoded books, and reading and writing a whole `JSONValue`;
+run them on the target toolchain before making performance claims.
 
 ### Validation and errors
 
