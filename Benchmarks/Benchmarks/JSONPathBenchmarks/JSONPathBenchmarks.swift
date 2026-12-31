@@ -79,10 +79,7 @@ struct Store: Codable {
 }
 
 let benchmarks: @Sendable () -> Void = {
-    // Safety: `defaultConfiguration` is package-benchmark's `nonisolated(unsafe)` global; it is set here, in the
-    // registration closure the benchmark runner calls once before running anything, so no benchmark reads it
-    // concurrently.
-    unsafe Benchmark.defaultConfiguration = .init(
+    Benchmark.defaultConfiguration = .init(
         metrics: [.wallClock, .cpuTotal, .mallocCountTotal, .peakMemoryResident, .retainCount],
         // Exact counts and microseconds, so a change of a few percent shows up in a comparison.
         timeUnits: .microseconds,
