@@ -191,6 +191,32 @@ struct JSONPathAPITests {
         #expect(try JSONPath("$[?length(@) == 2]").values(in: doc).count == 1)
     }
 
+    /// `value()` of zero or several nodes is Nothing (RFC 9535 §2.4.8), which does not equal `null` (§2.3.5.2.2).
+    @Test(arguments: [
+        (JSONPath.Dialect.rfc9535, "$[?value(@.a[*]) == null]"),
+        (JSONPath.Dialect.jayway, "$[?(value(@.a[*]) == null)]"),
+    ])
+    func valueOfZeroOrSeveralNodesIsNotNull(dialect: JSONPath.Dialect, expression: String) throws {
+        // Given elements whose `a` holds several values, none, and a single `null`
+        let document: JSONValue = [["a": [1, 2]], ["a": []], ["a": [nil]]]
+
+        // When `value()` is compared with `null`
+        let selected = try JSONPath(expression, dialect: dialect).values(in: document)
+
+        // Then only the single `null` equals it
+        #expect(selected == [["a": [nil]]])
+    }
+
+    @Test func aFunctionArgumentWithoutAValueThrows() throws {
+        // Given a path function whose argument is the `value()` of no nodes
+        let path = try JSONPath("$.items.append(value($.none[*]))", dialect: .jayway)
+
+        // Then evaluating it throws rather than appending `null`
+        #expect(throws: JSONPath.EvaluationError.self) {
+            try path.values(in: ["items": [1, 2], "none": []])
+        }
+    }
+
     @Test func descriptions() throws {
         #expect(
             try JSONPath("$.store.book[0,1]['author', \"price\"]").description
