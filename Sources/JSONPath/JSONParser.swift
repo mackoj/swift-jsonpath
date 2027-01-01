@@ -9,8 +9,8 @@ extension JSONValue {
 
     /// Parses JSON text (RFC 8259), preserving the order of object members.
     ///
-    /// Integers that fit in `Int` become ``integer(_:)``; other numbers become ``number(_:)``, and one too large
-    /// for a `Double`, such as `1e400`, is an error.
+    /// Integers that fit in `Int` become ``integer(_:)``, larger ones that fit in `UInt64` ``unsignedInteger(_:)``, and
+    /// other numbers ``number(_:)``. One too large for a `Double`, such as `1e400`, is an error.
     /// When an object repeats a member name, the last value wins (at the first position).
     ///
     /// - Throws: ``ParseError``, typed (SE-0413), with the byte offset of the problem.
@@ -185,6 +185,7 @@ struct JSONTextParser {
         let start = index
         let isInteger = try scanNumber(bytes)
         if isInteger, let int: Int = integer(bytes, start..<index) { return .integer(int) }
+        if isInteger, let large: UInt64 = integer(bytes, start..<index) { return .unsignedInteger(large) }
         let text = string(bytes, start..<index)
         guard let double = Double(text) else { throw fail("invalid number") }
         return .number(double)

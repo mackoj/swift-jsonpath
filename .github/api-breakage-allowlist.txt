@@ -1,0 +1,2 @@
+API breakage: func JSONValue.map(_:_:) has parameter 1 type change from (JSONPath.JSONValue) throws -> JSONPath.JSONValue? to (JSONPath.JSONValue) throws -> JSONPath.JSONValue.Change
+API breakage: enumelement JSONValue.unsignedInteger has been added as a new enum case

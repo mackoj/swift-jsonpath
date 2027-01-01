@@ -88,8 +88,8 @@ struct ExamplesTestPorted: SextantTestCase {
                 #"{"data":{"people":[{"name":"Rocco","age":42,"gender":"m"},{"name":"John","age":12,"gender":"m"},{"name":"Elizabeth","age":35,"gender":"f"},{"name":"Victoria","age":85,"gender":"f"}]}}"#
         )
         try root.remove(jayway("$..people[?(@.gender=='f')]"))
-        try root.map(jayway("$..age")) { $0.intValue.map { .integer($0 + 1) } ?? $0 }
-        try root.map(jayway("$..name")) { $0.stringValue.map { .string($0.lowercased()) } }
+        try root.map(jayway("$..age")) { .replace($0.intValue.map { .integer($0 + 1) } ?? $0) }
+        try root.map(jayway("$..name")) { .replace(.string($0.stringValue!.lowercased())) }
         #expect(
             root.jsonString
                 == #"{"data":{"people":[{"name":"rocco","age":43,"gender":"m"},{"name":"john","age":13,"gender":"m"}]}}"#
@@ -102,10 +102,10 @@ struct ExamplesTestPorted: SextantTestCase {
                 #"{"data":{"people":[{"name":"Rocco","age":42,"gender":"m"},{"name":"John","age":12,"gender":"m"},{"name":"Elizabeth","age":35,"gender":"f"},{"name":"Victoria","age":85,"gender":"f"}]}}"#
         )
         try root.map(jayway("$..people[*] ")) { person in
-            guard var object = person.objectValue, object["gender"] == "m" else { return nil }
+            guard var object = person.objectValue, object["gender"] == "m" else { return .remove }
             if let age = object["age"]?.intValue { object["age"] = .integer(age + 1) }
             if let name = object["name"]?.stringValue { object["name"] = .string(name.lowercased()) }
-            return .object(object)
+            return .replace(.object(object))
         }
         #expect(
             root.jsonString
@@ -115,7 +115,7 @@ struct ExamplesTestPorted: SextantTestCase {
 
     @Test func testSimple12_replaceWithAnyStructure() throws {
         var root = try JSONValue(parsing: #"{"someValue": ["elem1", "elem2", "elem3"]}"#)
-        try root.map(jayway("$.someValue")) { _ in ["elem4", "elem5"] }
+        try root.map(jayway("$.someValue")) { _ in .replace(["elem4", "elem5"]) }
         #expect(root.jsonString == #"{"someValue":["elem4","elem5"]}"#)
     }
 
@@ -184,7 +184,7 @@ struct ExamplesTestPorted: SextantTestCase {
 
     @Test func testSimple18_mapToScalar() throws {
         var root = try JSONValue(parsing: #"{"users":[{"name":"John","age":30},{"name":"Jane","age":29}]}"#)
-        try root.map(jayway("$.users[0]")) { _ in "x" }
+        try root.map(jayway("$.users[0]")) { _ in .replace("x") }
         #expect(root.jsonString == #"{"users":["x",{"name":"Jane","age":29}]}"#)
     }
 

@@ -80,6 +80,13 @@ struct ReadmeTests {
         #expect(Data(value.jsonBytes()) == Data(#"{"id":7}"#.utf8))
     }
 
+    @Test func decodingFoundationTypes() throws {
+        struct Link: Codable { let url: URL }
+        let value: JSONValue = ["url": "https://example.com/a"]
+        let link = try JSONDecoder().decode(Link.self, from: Data(value.jsonBytes()))
+        #expect(link.url == URL(string: "https://example.com/a"))
+    }
+
     @Test func puttingAValueInAQuery() throws {
         let title = "Moby Dick"
         let price = try JSONPath("$.store.book[?@.title == \(JSONValue.string(title))].price")
@@ -147,7 +154,7 @@ struct ReadmeTests {
         var copy = Self.document
         try copy.replace(JSONPath("$..price"), with: 0)
         try copy.remove(JSONPath("$.store.bicycle"))
-        try copy.map(JSONPath("$..title")) { .string($0.stringValue!.uppercased()) }
+        try copy.map(JSONPath("$..title")) { .replace(.string($0.stringValue!.uppercased())) }
         try copy.set("new", at: JSONPointer("/store/book/0/tag"))
         try copy.set(1, at: NormalizedPath(["store", "book", 0, "price"]))
         #expect(

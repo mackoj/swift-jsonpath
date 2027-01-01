@@ -449,6 +449,7 @@ struct JaywayParser {
             }
             let raw = text(start..<position)
             if let int = Int(raw) { return .literal(.integer(int), raw: raw) }
+            if let integer = UInt64(raw) { return .literal(.unsignedInteger(integer), raw: raw) }
             guard let double = Double(raw) else { throw error("Invalid number '\(raw)'", at: start) }
             return .literal(.number(double), raw: raw)
         default:

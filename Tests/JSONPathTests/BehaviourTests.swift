@@ -45,11 +45,13 @@ struct BehaviourTests {
     @Test func numbersKeepIntegersExactAndPrintWholeDoublesWithoutAFraction() throws {
         // Integers that fit in `Int` stay exact, beyond 2^53 too
         #expect(try JSONValue(parsing: "9007199254740993") == .integer(9_007_199_254_740_993))
-        // Anything else is a `Double`: a fraction, an exponent, or an integer too large for `Int`
+        // ... and so do larger ones that fit in `UInt64`
+        #expect(try JSONValue(parsing: "12345678901234567890") == .unsignedInteger(12_345_678_901_234_567_890))
+        // Anything else is a `Double`: a fraction, an exponent, or an integer too large for `UInt64`
         #expect(try JSONValue(parsing: "1.0") == .number(1))
         #expect(try JSONValue(parsing: "1e2") == .number(100))
-        // ... which keeps 53 bits of precision: the nearest `Double` to 12345678901234567890
-        #expect(try JSONValue(parsing: "12345678901234567890") == .number(12_345_678_901_234_567_168))
+        // ... which keeps 53 bits of precision
+        #expect(try JSONValue(parsing: "18446744073709551616") == .number(18_446_744_073_709_551_616))
         // A whole `Double` prints without a fraction, so `1.0` prints as `1`
         #expect(try JSONValue(parsing: "1.0").jsonString == "1")
         #expect(try JSONValue(parsing: "0.1").jsonString == "0.1")
@@ -68,7 +70,7 @@ struct BehaviourTests {
         value = ["a": ["a": 1, "b": 2]]
         try value.map(JSONPath("$..*")) { node in
             visited.append(node)
-            return node
+            return .replace(node)
         }
         #expect(visited == [2, 1, ["a": 1, "b": 2]])
     }
@@ -85,7 +87,7 @@ struct BehaviourTests {
         #expect(throws: Stop.self) {
             try value.map(JSONPath("$[*]")) { node in
                 if node == 2 { throw Stop() }
-                return .integer(node.intValue! * 10)
+                return .replace(.integer(node.intValue! * 10))
             }
         }
         #expect(value == [1, 2, 30])

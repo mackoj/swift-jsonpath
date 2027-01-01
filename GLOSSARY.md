@@ -63,7 +63,7 @@ RFC 6901's `/`-separated reference to a single location, used to set a value at 
 _Avoid_: Path, Normalized path
 
 **Mutation**:
-A change to a `JSONValue` driven by a Path or pointer: `replace`, `remove`, `map` (returning `nil` removes) or `set`. Failures are `JSONValue.MutationError`.
+A change to a `JSONValue` driven by a Path or pointer: `replace`, `remove`, `map` (returning a `JSONValue.Change`: `.replace` or `.remove`) or `set`. Failures are `JSONValue.MutationError`.
 _Avoid_: update, patch (that is RFC 6902)
 
 ## JSON model

@@ -44,6 +44,8 @@ jobs:
       # The checks that build or format Swift skip a change that doesn't touch it; the YAML, shell and symlink
       # checks always run.
       api_breakage_check_enabled: ${{ github.event_name == 'pull_request' && needs.changes.outputs.swift == 'true' }}
+      # The breaks a pull request makes on purpose, each explained in the changelog.
+      api_breakage_check_allowlist_path: .github/api-breakage-allowlist.txt
       docs_check_enabled: ${{ needs.changes.outputs.swift == 'true' }}
       format_check_enabled: ${{ needs.changes.outputs.swift == 'true' }}
       # The manifest needs Swift tools 6.4; the workflow's default images are older.

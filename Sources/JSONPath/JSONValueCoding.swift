@@ -158,9 +158,20 @@ struct ValueDecoder: Decoder {
         return d
     }
 
+    /// A `Float`, or an error for a number it would turn into infinity.
+    func decodeFloat() throws -> Float {
+        let double = try decodeDouble()
+        let float = Float(double)
+        guard float.isFinite || !double.isFinite else { throw overflow(Float.self) }
+        return float
+    }
+
     func decodeInteger<I: FixedWidthInteger>(_ type: I.Type) throws -> I {
         switch value {
         case .integer(let i):
+            guard let result = I(exactly: i) else { throw overflow(type) }
+            return result
+        case .unsignedInteger(let i):
             guard let result = I(exactly: i) else { throw overflow(type) }
             return result
         case .number(let d):
@@ -199,7 +210,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     func decode(_ type: Bool.Type, forKey key: Key) throws -> Bool { try child(key).decodeBool() }
     func decode(_ type: String.Type, forKey key: Key) throws -> String { try child(key).decodeString() }
     func decode(_ type: Double.Type, forKey key: Key) throws -> Double { try child(key).decodeDouble() }
-    func decode(_ type: Float.Type, forKey key: Key) throws -> Float { Float(try child(key).decodeDouble()) }
+    func decode(_ type: Float.Type, forKey key: Key) throws -> Float { try child(key).decodeFloat() }
     func decode(_ type: Int.Type, forKey key: Key) throws -> Int { try child(key).decodeInteger(type) }
     func decode(_ type: Int8.Type, forKey key: Key) throws -> Int8 { try child(key).decodeInteger(type) }
     func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 { try child(key).decodeInteger(type) }
@@ -274,7 +285,7 @@ private struct UnkeyedContainer: UnkeyedDecodingContainer {
     mutating func decode(_ type: Bool.Type) throws -> Bool { try next().decodeBool() }
     mutating func decode(_ type: String.Type) throws -> String { try next().decodeString() }
     mutating func decode(_ type: Double.Type) throws -> Double { try next().decodeDouble() }
-    mutating func decode(_ type: Float.Type) throws -> Float { Float(try next().decodeDouble()) }
+    mutating func decode(_ type: Float.Type) throws -> Float { try next().decodeFloat() }
     mutating func decode(_ type: Int.Type) throws -> Int { try next().decodeInteger(type) }
     mutating func decode(_ type: Int8.Type) throws -> Int8 { try next().decodeInteger(type) }
     mutating func decode(_ type: Int16.Type) throws -> Int16 { try next().decodeInteger(type) }
@@ -310,7 +321,7 @@ private struct SingleValueContainer: SingleValueDecodingContainer {
     func decode(_ type: Bool.Type) throws -> Bool { try decoder.decodeBool() }
     func decode(_ type: String.Type) throws -> String { try decoder.decodeString() }
     func decode(_ type: Double.Type) throws -> Double { try decoder.decodeDouble() }
-    func decode(_ type: Float.Type) throws -> Float { Float(try decoder.decodeDouble()) }
+    func decode(_ type: Float.Type) throws -> Float { try decoder.decodeFloat() }
     func decode(_ type: Int.Type) throws -> Int { try decoder.decodeInteger(type) }
     func decode(_ type: Int8.Type) throws -> Int8 { try decoder.decodeInteger(type) }
     func decode(_ type: Int16.Type) throws -> Int16 { try decoder.decodeInteger(type) }
@@ -483,6 +494,7 @@ private struct ValueEncoder: Encoder {
 
     static func integer<I: FixedWidthInteger>(_ value: I) -> JSONValue {
         if let int = Int(exactly: value) { return .integer(int) }
+        if let large = UInt64(exactly: value) { return .unsignedInteger(large) }
         return .number(Double(value))
     }
 }

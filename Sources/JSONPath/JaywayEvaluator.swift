@@ -22,7 +22,7 @@ struct JaywayEvaluator {
         // Leading names need no array of nodes: a filter evaluates `@.price` once per element.
         while case .child(let selectors)? = segments.first, selectors.count == 1, case .name(let name, _) = selectors[0]
         {
-            guard let child = start.value.member(name) else { return [] }
+            guard let child = start.value[name] else { return [] }
             start = Node(location: start.location?.appending(.name(name)), value: child)
             segments.removeFirst()
         }
@@ -60,7 +60,7 @@ struct JaywayEvaluator {
         for selector in selectors {
             switch selector {
             case .name(let name, _):
-                if let child = value.member(name) {
+                if let child = value[name] {
                     select(child, .name(name))
                 }
             case .wildcard:
@@ -137,7 +137,7 @@ struct JaywayEvaluator {
             if selectors.count == 1 {
                 switch selectors[0] {
                 case .name(let name, _):
-                    if case .object = node { return node.member(name) != nil }
+                    if case .object = node { return node[name] != nil }
                     return false
                 case .wildcard: return true
                 case .index, .slice:
@@ -281,7 +281,8 @@ struct JaywayEvaluator {
 /// A Jayway "value node": the typed view used by filter comparisons.
 enum JaywayValue {
     case string(String)
-    case number(Double, description: String)
+    /// A number and the text it compares and matches as.
+    case number(JSONValue, description: String)
     case bool(Bool)
     case null
     case json(JSONValue)
@@ -291,8 +292,9 @@ enum JaywayValue {
         switch value {
         case .null: self = .null
         case .bool(let b): self = .bool(b)
-        case .integer(let i): self = .number(Double(i), description: String(i))
-        case .number(let d): self = .number(d, description: JaywayValue.describe(d))
+        case .integer(let i): self = .number(value, description: String(i))
+        case .unsignedInteger(let i): self = .number(value, description: String(i))
+        case .number(let d): self = .number(value, description: JaywayValue.describe(d))
         case .string(let s): self = .string(s)
         case .array, .object: self = .json(value)
         }
@@ -316,7 +318,7 @@ enum JaywayValue {
 
     var numericValue: Double? {
         switch self {
-        case .number(let d, _): d
+        case .number(let number, _): number.doubleValue
         case .string(let s): Double(s.trimmingWhitespace()).flatMap { $0.isFinite ? $0 : nil }
         case .bool(let b): b ? 1 : 0
         default: nil
@@ -339,11 +341,15 @@ enum JaywayValue {
     }
 
     func equals(_ other: JaywayValue) -> Bool {
+        if case .number(let a, _) = self, case .number(let b, _) = other { return a.isDeepEqual(to: b) }
         if let a = numericValue, let b = other.numericValue { return a == b }
         return literalValue == other.literalValue
     }
 
     func compare(_ other: JaywayValue) -> Int? {
+        if case .number(let a, _) = self, case .number(let b, _) = other, let less = a.isNumber(lessThan: b) {
+            return a.isDeepEqual(to: b) ? 0 : (less ? -1 : 1)
+        }
         if let a = numericValue, let b = other.numericValue {
             return a == b ? 0 : (a < b ? -1 : 1)
         }
@@ -409,8 +415,9 @@ enum JaywayValue {
             guard let l = left.jsonArray, let r = right.jsonArray else { return .false }
             return truth(!l.contains { contains(r, JaywayValue($0)) })
         case .size:
-            guard case .number(let expected, _) = right else { return .false }
-            return truth(left.size == Int(expected))
+            guard let size = left.size, case .number(let expected, _) = right, let expected = expected.doubleValue
+            else { return .false }
+            return truth(Double(size) == expected.rounded(.towardZero))
         case .empty:
             guard case .bool(let flag) = right else { return .false }
             guard left.literalValue != nil else { return .false }

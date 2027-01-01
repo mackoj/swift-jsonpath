@@ -118,7 +118,7 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
     /// Paths are equal when they have the same dialect and the same normalized form,
     /// regardless of spelling (`$.a` == `$['a']`).
     public static func == (lhs: JSONPath, rhs: JSONPath) -> Bool {
-        lhs.dialect == rhs.dialect && lhs.query.rfcDescription == rhs.query.rfcDescription
+        lhs.dialect == rhs.dialect && ExactKey(lhs.query.rfcDescription) == ExactKey(rhs.query.rfcDescription)
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -139,7 +139,7 @@ extension JSONPath {
             self.position = position
         }
 
-        public var description: String { message }
+        public var description: String { "\(message) at position \(position)" }
     }
 
     /// An error raised while evaluating a valid expression (e.g. averaging an empty array

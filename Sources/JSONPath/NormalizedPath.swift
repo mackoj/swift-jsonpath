@@ -17,6 +17,15 @@ public struct NormalizedPath: Hashable, Sendable, CustomStringConvertible, Expre
             case .index(let index): "[\(index)]"
             }
         }
+
+        /// Names are equal when their code points are, as in an object.
+        public static func == (lhs: Element, rhs: Element) -> Bool {
+            switch (lhs, rhs) {
+            case (.name(let left), .name(let right)): ExactKey(left) == ExactKey(right)
+            case (.index(let left), .index(let right)): left == right
+            default: false
+            }
+        }
     }
 
     public var elements: [Element]
