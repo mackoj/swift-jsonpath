@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A JSONPath expression nested too deeply throws a `JSONPath.ParseError` ("Nesting too deep") instead of overflowing
+  the stack: brackets, parentheses and function calls nest at most 32 deep, in both Dialects.
+- Nested function calls in a filter parse in linear time. Each level used to double the work, so a query of about
+  200 bytes could keep a thread busy for minutes.
+- The `jayway` Dialect evaluates a path of any number of segments without overflowing the stack.
+
 ## 1.0.1 (2026-12-08)
 
 No API change.

@@ -111,4 +111,46 @@ struct BehaviourTests {
             #expect(error.message == "'5' is not a valid array index in /5")
         }
     }
+
+    /// Text from a user can't exhaust the stack: brackets, parentheses and functions nest at most 32 deep.
+    @Test(arguments: [
+        (JSONPath.Dialect.rfc9535, "[?@", "]"), (.rfc9535, "[?(@", ")]"), (.rfc9535, "[?length(@", ")==1]"),
+        (.jayway, "[?(@", ")]"), (.jayway, "[?length(@", ")==1]"), (.jayway, ".concat($", ")"),
+    ])
+    func aPathNestedTooDeeplyFailsToParse(dialect: JSONPath.Dialect, open: String, close: String) throws {
+        // Given a path nested far deeper than any thread's stack allows
+        let path = "$" + String(repeating: open, count: 100_000) + String(repeating: close, count: 100_000)
+
+        // Then parsing it throws instead of crashing
+        let error = #expect(throws: JSONPath.ParseError.self) { try JSONPath(path, dialect: dialect) }
+        #expect(error?.message == "Nesting too deep")
+    }
+
+    @Test(arguments: JSONPath.Dialect.allCases)
+    func parenthesesNestUpToTheLimit(dialect: JSONPath.Dialect) throws {
+        func path(_ depth: Int) -> String {
+            "$[?" + String(repeating: "(", count: depth) + "@.a" + String(repeating: ")", count: depth) + "]"
+        }
+        // The brackets are the first of the 32 levels
+        #expect(try JSONPath(path(31), dialect: dialect).values(in: [["a": 1], ["b": 1]]) == [["a": 1]])
+        #expect(throws: JSONPath.ParseError.self) { try JSONPath(path(32), dialect: dialect) }
+    }
+
+    /// Evaluating a path doesn't recurse per segment, so a long one can't exhaust the stack either.
+    @Test(arguments: ["[?(@.a)]", "..[?(@.a)]", ".sum(1, $.a)"])
+    func aPathOfManySegmentsEvaluates(segment: String) throws {
+        let path = try JSONPath("$" + String(repeating: segment, count: 20_000), dialect: .jayway)
+        #expect(try path.values(in: ["a": 1]).count == 1)
+    }
+
+    /// Each level used to be parsed twice, as a plain argument and then as a logical expression, so 30 of them took
+    /// minutes.
+    @Test(.timeLimit(.minutes(1)), arguments: JSONPath.Dialect.allCases)
+    func nestedFunctionsParseInLinearTime(dialect: JSONPath.Dialect) throws {
+        let unclosed = "$[?" + String(repeating: "length(", count: 30)
+        #expect(throws: JSONPath.ParseError.self) { try JSONPath(unclosed, dialect: dialect) }
+        let compared =
+            "$[?" + String(repeating: "length(", count: 30) + "@.a" + String(repeating: ")==1", count: 30) + "]"
+        _ = try? JSONPath(compared, dialect: dialect)  // ill-typed in RFC 9535, accepted by Jayway
+    }
 }

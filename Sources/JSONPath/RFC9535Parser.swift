@@ -2,6 +2,13 @@
 struct RFC9535Parser {
     let scalars: [Unicode.Scalar]
     var position = 0
+    var depth = 0
+    /// The function calls parsed so far, by where they start: see ``parseFunction()``.
+    var functions: [Int: (call: Result<JSONPath.FunctionCall, JSONPath.ParseError>, end: Int)] = [:]
+
+    /// How deep brackets, parentheses and function calls may nest, in both Dialects, so that no query exhausts a
+    /// thread's stack (512 KB off the main thread). A nested filter in parentheses, `[?(…)]`, is two levels.
+    static let maximumDepth = 32
 
     /// The I-JSON safe integer range required for indices and slice bounds. `Int64`: it exceeds a 32-bit `Int`.
     static let maxSafeInteger: Int64 = 9_007_199_254_740_991
@@ -93,6 +100,9 @@ struct RFC9535Parser {
     }
 
     mutating func parseBracketedSelection() throws(JSONPath.ParseError) -> [JSONPath.Selector] {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= Self.maximumDepth else { throw error("Nesting too deep") }
         position += 1  // [
         var selectors: [JSONPath.Selector] = []
         while true {
@@ -312,6 +322,9 @@ struct RFC9535Parser {
     }
 
     mutating func parseParenthesized() throws(JSONPath.ParseError) -> JSONPath.FilterExpression {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= Self.maximumDepth else { throw error("Nesting too deep") }
         position += 1  // (
         skipBlanks()
         let inner = try parseLogicalOr()
@@ -430,7 +443,23 @@ struct RFC9535Parser {
 
     // MARK: Functions
 
+    /// Parses each call once: ``parseFunctionArgument()`` reads some arguments twice, which would double the work at
+    /// every level of nested calls.
     mutating func parseFunction() throws(JSONPath.ParseError) -> JSONPath.FunctionCall {
+        let start = position
+        if let parsed = functions[start] {
+            position = parsed.end
+            return try parsed.call.get()
+        }
+        let call = Result { () throws(JSONPath.ParseError) in try parseNewFunction() }
+        functions[start] = (call, position)
+        return try call.get()
+    }
+
+    private mutating func parseNewFunction() throws(JSONPath.ParseError) -> JSONPath.FunctionCall {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= Self.maximumDepth else { throw error("Nesting too deep") }
         let start = position
         while let c = current, (c >= "a" && c <= "z") || c == "_" || Self.isDigit(c) { position += 1 }
         let name = String(String.UnicodeScalarView(scalars[start..<position]))
