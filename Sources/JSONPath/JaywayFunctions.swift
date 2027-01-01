@@ -20,7 +20,7 @@ enum JaywayFunctions {
             if case .array(let array) = input { values += array.compactMap(\.doubleValue) }
             for argument in try arguments() {
                 switch argument {
-                case .integer, .number: values.append(argument.doubleValue!)
+                case .integer, .unsignedInteger, .number: values.append(argument.doubleValue!)
                 case .array(let array): values += array.compactMap(\.doubleValue)
                 default: break
                 }

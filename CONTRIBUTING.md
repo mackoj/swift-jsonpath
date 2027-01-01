@@ -10,7 +10,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Bug fixes, documentation and tests:** open a pull request directly. A bug fix comes with a test that fails without
   it.
 - **New features, API changes and behaviour changes:** open an [issue](https://github.com/mackoj/swift-jsonpath/issues)
-  first and describe the use case. 1.x releases add to the API without breaking it, so an API needs agreement on its
+  first and describe the use case. From 1.2, 1.x releases add to the API without breaking it, so an API needs agreement on its
   shape before code is written; this saves you work on a pull request that cannot be merged.
 - **Security issues:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
 - **Questions:** open an issue.

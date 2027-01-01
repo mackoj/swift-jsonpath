@@ -7,6 +7,11 @@ public struct JSONPointer: Hashable, Sendable, CustomStringConvertible, Codable 
         self.tokens = tokens
     }
 
+    /// Tokens are equal when their code points are, as member names are.
+    public static func == (lhs: JSONPointer, rhs: JSONPointer) -> Bool {
+        lhs.tokens.elementsEqual(rhs.tokens) { ExactKey($0) == ExactKey($1) }
+    }
+
     /// The pointer that references the whole document (`""`).
     public static let root = JSONPointer(tokens: [])
 

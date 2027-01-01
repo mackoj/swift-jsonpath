@@ -57,7 +57,7 @@ struct RFC9535Evaluator {
         }
         switch selector {
         case .name(let name, _):
-            if let value = node.value.member(name) {
+            if let value = node.value[name] {
                 results.append(child(.name(name), value))
             }
         case .wildcard:
@@ -169,10 +169,7 @@ struct RFC9535Evaluator {
 
     static func less(_ lhs: JSONValue?, _ rhs: JSONValue?) -> Bool {
         guard let lhs, let rhs else { return false }
-        if let l = lhs.doubleValue, let r = rhs.doubleValue {
-            if case .integer(let a) = lhs, case .integer(let b) = rhs { return a < b }
-            return l < r
-        }
+        if let less = lhs.isNumber(lessThan: rhs) { return less }
         if case .string(let l) = lhs, case .string(let r) = rhs {
             return l.unicodeScalars.lexicographicallyPrecedes(r.unicodeScalars)
         }
@@ -185,8 +182,11 @@ extension JSONValue {
     func isDeepEqual(to other: JSONValue) -> Bool {
         switch (self, other) {
         case (.integer(let a), .integer(let b)): return a == b
-        case (.integer, .number), (.number, .integer), (.number, .number):
-            return doubleValue == other.doubleValue
+        case (.integer(let a), .unsignedInteger(let b)), (.unsignedInteger(let b), .integer(let a)): return a == b
+        case (.unsignedInteger(let a), .unsignedInteger(let b)): return a == b
+        case (.number(let a), _): return a == other.doubleValue
+        case (_, .number(let b)): return doubleValue == b
+        case (.string(let a), .string(let b)): return ExactKey(a) == ExactKey(b)
         case (.array(let a), .array(let b)):
             return a.count == b.count && zip(a, b).allSatisfy { $0.isDeepEqual(to: $1) }
         case (.object(let a), .object(let b)):
@@ -194,6 +194,19 @@ extension JSONValue {
                 && a.allSatisfy { key, value in b[key].map { value.isDeepEqual(to: $0) } ?? false }
         default:
             return self == other
+        }
+    }
+
+    /// Whether this number is less than `other`, integers compared exactly; `nil` unless both are numbers.
+    func isNumber(lessThan other: JSONValue) -> Bool? {
+        switch (self, other) {
+        case (.integer(let a), .integer(let b)): return a < b
+        case (.integer(let a), .unsignedInteger(let b)): return a < b
+        case (.unsignedInteger(let a), .integer(let b)): return a < b
+        case (.unsignedInteger(let a), .unsignedInteger(let b)): return a < b
+        default:
+            guard let a = doubleValue, let b = other.doubleValue else { return nil }
+            return a < b
         }
     }
 }

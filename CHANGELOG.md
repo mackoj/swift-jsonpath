@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.2.0 (2027-01-01)
+
+This release breaks the 1.0 API, before anyone else depended on it: the README's "Migrating from 1.1" sums up what
+changes for callers, and `docs/adr/0001-break-the-api-in-1.2.md` why.
+
+### Breaking changes
+
+- Integers above `Int.max` that fit in `UInt64` are exact: a new case, `JSONValue.unsignedInteger(_:)`, holds them
+  through parsing, filters, printing and `Codable`. They were rounded to a `Double`, so decoding the result of a query
+  could give a different identifier, and encoding wrote `1.2345678901234567e+19`. A `switch` with a `default` still
+  compiles but no longer sees them as `.number`.
+- `JSONValue.map(_:_:)` takes a closure returning a `JSONValue.Change`, `.replace(_:)` or `.remove`, instead of an
+  optional, whose `nil` Swift could read as `null`.
+- Member names compare by Unicode code point, in objects, normalized paths, pointers, paths and `Codable` keys. Two
+  canonically equivalent names were one member, and the first value was lost.
+- `JSONPath.ParseError.description` ends with the position.
+
+### Fixes
+
+- An index or slice bound of `-9223372036854775808` in the `rfc9535` Dialect, and the `jayway` `size` operator with a
+  number too large for an `Int`, no longer crash the process.
+- Filters compare integers exactly in the `jayway` Dialect too; it went through `Double`.
+- Filters in the `rfc9535` Dialect compare strings by code point (RFC 9535, section 2.3.5.2.2).
+- Decoding a number too large for a `Float` throws instead of giving infinity.
+
+### Additions
+
+- `JSONValue.Object` names the type of an object's members. Next to swift-collections, `OrderedDictionary` is ambiguous.
+- The README shows how to decode types that hold a Foundation `URL` or `Decimal`.
+
 ## 1.1.0 (2027-01-01)
 
 No API change, but text that used to parse can now be rejected.

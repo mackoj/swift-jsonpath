@@ -3,7 +3,10 @@
 /// Assigning to an existing key keeps its position; removing a key closes the gap. `JSONValue(parsing:)`
 /// and ``JSONValueEncoder`` fill it in document order, and ``JSONValueDecoder`` reads it in that order.
 ///
-/// Equality and hashing are **order-insensitive**, matching JSON object semantics.
+/// Equality and hashing are **order-insensitive**, matching JSON object semantics. `String` keys are the same when their
+/// Unicode code points are, as JSON's are: `"\u{e9}"` and `"e\u{301}"` are two keys, where `String` equality has one.
+///
+/// Next to another `OrderedDictionary`, such as swift-collections', write ``JSONValue/Object``.
 public struct OrderedDictionary<Key: Hashable, Value> {
     // Everything a lookup, an insertion or an iteration runs is `@inlinable`, so a caller in another module gets code
     // specialized for its `Key` and `Value` instead of generic code that boxes them: this is what every `JSONValue`
@@ -19,7 +22,7 @@ public struct OrderedDictionary<Key: Hashable, Value> {
     /// The position of each key in ``keys`` and ``values``, once there are more than ``linearSearchLimit``; empty
     /// before that, when a linear search costs no more than hashing the key and saves an allocation per object.
     /// Iterating reads the two arrays and never hashes.
-    @usableFromInline var positions: [Key: Int]
+    @usableFromInline var positions: [ExactKey<Key>: Int]
     @inlinable static var linearSearchLimit: Int { 8 }
 
     @inlinable public init() {
@@ -38,7 +41,8 @@ public struct OrderedDictionary<Key: Hashable, Value> {
     @inlinable public var count: Int { orderedKeys.count }
 
     @inlinable func position(of key: Key) -> Int? {
-        orderedKeys.count > Self.linearSearchLimit ? positions[key] : orderedKeys.firstIndex(of: key)
+        orderedKeys.count > Self.linearSearchLimit
+            ? positions[ExactKey(key)] : orderedKeys.firstIndex { ExactKey($0) == ExactKey(key) }
     }
     @inlinable public var isEmpty: Bool { orderedKeys.isEmpty }
 
@@ -52,9 +56,10 @@ public struct OrderedDictionary<Key: Hashable, Value> {
                     orderedKeys.append(key)
                     orderedValues.append(newValue)
                     if orderedKeys.count == Self.linearSearchLimit + 1 {
-                        positions = Dictionary(uniqueKeysWithValues: zip(orderedKeys, orderedKeys.indices))
+                        positions = Dictionary(
+                            uniqueKeysWithValues: zip(orderedKeys.lazy.map(ExactKey.init), orderedKeys.indices))
                     } else if orderedKeys.count > Self.linearSearchLimit + 1 {
-                        positions[key] = orderedKeys.count - 1
+                        positions[ExactKey(key)] = orderedKeys.count - 1
                     }
                 }
             } else {
@@ -68,8 +73,8 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         guard let position = position(of: key) else { return nil }
         orderedKeys.remove(at: position)
         if orderedKeys.count > Self.linearSearchLimit {
-            positions[key] = nil
-            for later in orderedKeys[position...] { positions[later]! -= 1 }
+            positions[ExactKey(key)] = nil
+            for later in orderedKeys[position...] { positions[ExactKey(later)]! -= 1 }
         } else {
             positions = [:]
         }
@@ -81,7 +86,8 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         orderedKeys = keys
         orderedValues = values
         positions =
-            keys.count > Self.linearSearchLimit ? Dictionary(uniqueKeysWithValues: zip(keys, keys.indices)) : [:]
+            keys.count > Self.linearSearchLimit
+            ? Dictionary(uniqueKeysWithValues: zip(keys.lazy.map(ExactKey.init), keys.indices)) : [:]
     }
 
     /// Reserves room for `count` members, so adding up to that many does not grow the storage again.
@@ -95,13 +101,6 @@ public struct OrderedDictionary<Key: Hashable, Value> {
     mutating func modifyValue<R, E: Error>(forKey key: Key, _ body: (inout Value) throws(E) -> R) throws(E) -> R? {
         guard let position = position(of: key) else { return nil }
         return try body(&orderedValues[position])
-    }
-
-    /// The stored key equal to `key` and its value. (Swift `String` equality is canonical-equivalence
-    /// based; callers that need code-point equality compare the returned key.)
-    func entry(forKey key: Key) -> (key: Key, value: Value)? {
-        guard let position = position(of: key) else { return nil }
-        return (orderedKeys[position], orderedValues[position])
     }
 
     /// An ordered dictionary with the same keys, in the same order, and each value transformed.
@@ -120,6 +119,24 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         return result
     }
 }
+
+/// A key compared by its code points when it is a `String`, rather than by canonical equivalence. Equal code points are
+/// also canonically equivalent, so the key's own hash still fits.
+@usableFromInline struct ExactKey<Key: Hashable>: Hashable {
+    @usableFromInline let key: Key
+
+    @inlinable init(_ key: Key) { self.key = key }
+
+    @inlinable static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.key == rhs.key else { return false }
+        guard let left = lhs.key as? String, let right = rhs.key as? String else { return true }
+        return left.utf8.elementsEqual(right.utf8)
+    }
+
+    @inlinable func hash(into hasher: inout Hasher) { hasher.combine(key) }
+}
+
+extension ExactKey: Sendable where Key: Sendable {}
 
 extension OrderedDictionary: RandomAccessCollection {
     public typealias Element = (key: Key, value: Value)

@@ -169,7 +169,7 @@ struct RFC9535Parser {
         }
         while Self.isDigit(current) { position += 1 }
         let text = String(String.UnicodeScalarView(scalars[start..<position]))
-        guard let value = Int64(text), abs(value) <= Self.maxSafeInteger else {
+        guard let value = Int64(text), value.magnitude <= Self.maxSafeInteger.magnitude else {
             throw error("Integer \(text) is out of range", at: start)
         }
         // Where `Int` has 32 bits (watchOS on arm64_32), clamping keeps the meaning: no array has that many elements.
@@ -437,6 +437,7 @@ struct RFC9535Parser {
         }
         let raw = String(String.UnicodeScalarView(scalars[start..<position]))
         if isInteger, raw != "-0", let int = Int(raw) { return .literal(.integer(int), raw: raw) }
+        if isInteger, let integer = UInt64(raw) { return .literal(.unsignedInteger(integer), raw: raw) }
         guard let double = Double(raw) else { throw error("Invalid number", at: start) }
         return .literal(.number(double), raw: raw)
     }

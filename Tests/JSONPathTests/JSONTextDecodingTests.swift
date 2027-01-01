@@ -87,14 +87,17 @@ struct JSONTextDecodingTests {
         #expect(try JSONValueDecoder().decode([String: Int].self, parsing: small)["a"] == 3)
     }
 
-    @Test func namesMatchAsStringsDo() throws {
-        // An escaped name, and a decomposed é that `String` equality matches with a precomposed one.
+    /// Names match by code point, as RFC 8259 compares them, so a decomposed é is another name.
+    @Test func namesMatchByCodePoint() throws {
         struct Café: Codable, Equatable {
             let café: Int
         }
-        for text in [#"{"caf\u00e9": 1}"#, "{\"cafe\u{301}\": 1}", #"{"café": 1}"#] {
+        for text in [#"{"caf\u00e9": 1}"#, #"{"café": 1}"#] {
             #expect(try JSONValueDecoder().decode(Café.self, parsing: text) == throughAValue(Café.self, text))
         }
+        let decomposed = "{\"cafe\u{301}\": 1}"
+        #expect(throws: DecodingError.self) { try JSONValueDecoder().decode(Café.self, parsing: decomposed) }
+        #expect(throws: DecodingError.self) { try throughAValue(Café.self, decomposed) }
     }
 
     @Test func numbersConvertAsFromAValue() throws {
@@ -126,7 +129,6 @@ struct JSONTextDecodingTests {
                 == [.number(.greatestFiniteMagnitude), .number(1e308), .number(0), .number(0)])
     }
 
-    /// A `JSONValue` holds these as a `Double`, so only decoding the text itself can be exact.
     @Test func wholeNumbersAboveIntMaxDecodeExactly() throws {
         struct Counter: Decodable { let count: UInt64 }
         let decoder = JSONValueDecoder()

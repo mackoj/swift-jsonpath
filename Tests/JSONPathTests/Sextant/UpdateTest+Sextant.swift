@@ -40,19 +40,15 @@ struct UpdateTestPorted: SextantTestCase {
         #expect(total == 45)
 
         var names = try document(#"["John","Jackie","Jason"]"#)
-        try names.map(jayway("$[*]")) { $0.stringValue.map { .string($0.lowercased()) } }
+        try names.map(jayway("$[*]")) { .replace(.string($0.stringValue!.lowercased())) }
         #expect(names.jsonString == #"["john","jackie","jason"]"#)
-        try names.map(jayway("$[*]")) { $0.stringValue.map { .string($0.uppercased()) } }
+        try names.map(jayway("$[*]")) { .replace(.string($0.stringValue!.uppercased())) }
         #expect(names.jsonString == #"["JOHN","JACKIE","JASON"]"#)
     }
 
     @Test func test_filter_index_in_array() throws {
         var json = try document(#"["Hello","World"]"#)
-        // `cond ? $0 : nil` would infer `nil` as `JSONValue.null`; return `Optional.none` explicitly.
-        try json.map(jayway("$[0]")) { value -> JSONValue? in
-            if value == "Goodbye" { return value }
-            return nil
-        }
+        try json.map(jayway("$[0]")) { $0 == "Goodbye" ? .replace($0) : .remove }
         #expect(json.jsonString == #"["World"]"#)
     }
 
@@ -133,32 +129,32 @@ struct UpdateTestPorted: SextantTestCase {
 
     @Test func test_add_to_array() throws {
         var json = try document(jsonDocument)
-        try json.map(jayway("$.store.book")) { $0.arrayValue.map { .array($0 + [1]) } ?? $0 }
+        try json.map(jayway("$.store.book")) { .replace($0.arrayValue.map { .array($0 + [1]) } ?? $0) }
         #expect(try values(json, "$.store.book[4]") == [1])
     }
 
     @Test func test_add_to_object() throws {
         var json = try document(jsonDocument)
         try json.map(jayway("$.store.book[0]")) { book in
-            guard var object = book.objectValue else { return book }
+            guard var object = book.objectValue else { return .replace(book) }
             object["new-key"] = "new-value"
-            return .object(object)
+            return .replace(.object(object))
         }
         #expect(try values(json, "$.store.book[0].new-key") == ["new-value"])
     }
 
     @Test func test_item_can_be_added_to_root_array() throws {
         var json = try document("[1,2]")
-        try json.map(jayway("$")) { $0.arrayValue.map { .array($0 + [3]) } ?? $0 }
+        try json.map(jayway("$")) { .replace($0.arrayValue.map { .array($0 + [3]) } ?? $0) }
         #expect(try values(json, "$") == [[1, 2, 3]])
     }
 
     @Test func test_key_val_can_be_added_to_root_object() throws {
         var json = try document(#"{"a":"a-val"}"#)
         try json.map(jayway("$")) { root in
-            guard var object = root.objectValue else { return root }
+            guard var object = root.objectValue else { return .replace(root) }
             object["new-key"] = "new-value"
-            return .object(object)
+            return .replace(.object(object))
         }
         #expect(try values(json, "$.new-key") == ["new-value"])
     }
@@ -166,16 +162,16 @@ struct UpdateTestPorted: SextantTestCase {
     @Test func test_add_to_object_on_array() throws {
         var json = try document(jsonDocument)
         try json.map(jayway("$.store.book")) { value in
-            guard var object = value.objectValue else { return value }  // not an object: unchanged
+            guard var object = value.objectValue else { return .replace(value) }  // not an object: unchanged
             object["new-key"] = "new-value"
-            return .object(object)
+            return .replace(.object(object))
         }
         #expect(try values(json, "$.store.book.new-key") == [])
     }
 
     @Test func test_add_to_array_on_object() throws {
         var json = try document(jsonDocument)
-        try json.map(jayway("$.store.book[0]")) { $0.arrayValue.map { .array($0 + ["new-value"]) } ?? $0 }
+        try json.map(jayway("$.store.book[0]")) { .replace($0.arrayValue.map { .array($0 + ["new-value"]) } ?? $0) }
         #expect(
             try values(json, "$.store.book[0]") == [
                 [
@@ -191,12 +187,12 @@ struct UpdateTestPorted: SextantTestCase {
         #expect(try values(json, "$") == [1])
     }
 
-    private func renaming(_ old: String, to new: String) -> (JSONValue) -> JSONValue? {
+    private func renaming(_ old: String, to new: String) -> (JSONValue) -> JSONValue.Change {
         { value in
-            guard case .object(let object) = value, let moved = object[old] else { return value }
+            guard case .object(let object) = value, let moved = object[old] else { return .replace(value) }
             var renamed = OrderedDictionary<String, JSONValue>()
             for (key, child) in object { renamed[key == old ? new : key] = key == old ? moved : child }
-            return .object(renamed)
+            return .replace(.object(renamed))
         }
     }
 
@@ -236,26 +232,26 @@ struct UpdateTestPorted: SextantTestCase {
 
     @Test func test_root_can_be_mapped() throws {
         var json = try document(jsonDocument)
-        try json.map(jayway("$")) { _ in 1 }
+        try json.map(jayway("$")) { _ in .replace(1) }
         #expect(try values(json, "$") == [1])
     }
 
     @Test func test_single_match_value_can_be_mapped() throws {
         var json = try document(jsonDocument)
-        try json.map(jayway("$.string-property")) { .string(($0.stringValue ?? "") + "Converted") }
+        try json.map(jayway("$.string-property")) { .replace(.string(($0.stringValue ?? "") + "Converted")) }
         #expect(try values(json, "$.string-property") == ["string-valueConverted"])
     }
 
     @Test func test_object_can_be_mapped() throws {
         var json = try document(jsonDocument)
-        try json.map(jayway("$..book")) { .string($0.jsonString + "Converted") }
+        try json.map(jayway("$..book")) { .replace(.string($0.jsonString + "Converted")) }
         let book = try #require(try values(json, "$..book").first?.stringValue)
         #expect(book.hasSuffix("Converted"))
     }
 
     @Test func test_multi_match_path_can_be_mapped() throws {
         var json = try document(jsonDocument)
-        try json.map(jayway("$..display-price")) { .string($0.jsonString + "Converted") }
+        try json.map(jayway("$..display-price")) { .replace(.string($0.jsonString + "Converted")) }
         #expect(
             sextantEqual(
                 try values(json, "$..display-price"),

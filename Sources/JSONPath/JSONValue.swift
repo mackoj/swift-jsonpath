@@ -1,16 +1,22 @@
 /// A JSON value, with object members in document order.
 ///
-/// An integer that fits in `Int` is ``integer(_:)``; any other number is ``number(_:)``. `==` compares cases and
-/// object members regardless of order, so `.integer(1) != .number(1)`; JSONPath filters compare numbers by value.
+/// An integer that fits in `Int` is ``integer(_:)``, a larger one that fits in `UInt64` is ``unsignedInteger(_:)``, and
+/// any other number is ``number(_:)``. `==` compares cases and object members regardless of order, so
+/// `.integer(1) != .number(1)`; JSONPath filters compare numbers by value.
 /// `JSONValue` is a `Sendable` value type: copies are cheap until one changes.
 public enum JSONValue: Hashable, Sendable {
     case null
     case bool(Bool)
     case integer(Int)
+    /// An integer above `Int.max`, such as a 64-bit identifier. Parsing and encoding use ``integer(_:)`` whenever it fits.
+    case unsignedInteger(UInt64)
     case number(Double)
     case string(String)
     case array([JSONValue])
-    case object(OrderedDictionary<String, JSONValue>)
+    case object(Object)
+
+    /// The members of an object, in document order.
+    public typealias Object = OrderedDictionary<String, JSONValue>
 }
 
 // MARK: - Accessors
@@ -25,15 +31,17 @@ extension JSONValue {
     public var intValue: Int? {
         switch self {
         case .integer(let v): v
+        case .unsignedInteger(let v): Int(exactly: v)
         case .number(let v) where v.rounded() == v && abs(v) < 9.0e18: Int(exactly: v)
         default: nil
         }
     }
 
-    /// The numeric value of `.integer` or `.number`.
+    /// The value of any number, rounded to a `Double` when it has more digits than one holds.
     public var doubleValue: Double? {
         switch self {
         case .integer(let v): Double(v)
+        case .unsignedInteger(let v): Double(v)
         case .number(let v): v
         default: nil
         }
@@ -41,22 +49,14 @@ extension JSONValue {
 
     public var arrayValue: [JSONValue]? { if case .array(let v) = self { v } else { nil } }
 
-    public var objectValue: OrderedDictionary<String, JSONValue>? {
+    public var objectValue: Object? {
         if case .object(let v) = self { v } else { nil }
     }
 
-    /// Object member lookup. Returns `nil` for non-objects or missing keys.
+    /// Object member lookup, comparing names by Unicode code points as JSON does. Returns `nil` for non-objects or
+    /// missing keys.
     public subscript(key: String) -> JSONValue? {
         objectValue?[key]
-    }
-
-    /// Object member lookup comparing names by Unicode code points (as JSON requires) rather than
-    /// Swift's canonical equivalence (`"ü" == "u\u{308}"`).
-    func member(_ name: String) -> JSONValue? {
-        guard case .object(let object) = self, let entry = object.entry(forKey: name),
-            entry.key.unicodeScalars.elementsEqual(name.unicodeScalars)
-        else { return nil }
-        return entry.value
     }
 
     /// Array element lookup. Returns `nil` for non-arrays or out-of-range indices.
@@ -116,6 +116,8 @@ extension JSONValue: Codable {
             self = .bool(value)
         } else if let value = try? container.decode(Int.self) {
             self = .integer(value)
+        } else if let value = try? container.decode(UInt64.self) {
+            self = .unsignedInteger(value)
         } else if let value = try? container.decode(Double.self) {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
@@ -135,6 +137,9 @@ extension JSONValue: Codable {
             var container = encoder.singleValueContainer()
             try container.encode(value)
         case .integer(let value):
+            var container = encoder.singleValueContainer()
+            try container.encode(value)
+        case .unsignedInteger(let value):
             var container = encoder.singleValueContainer()
             try container.encode(value)
         case .number(let value):
@@ -203,6 +208,7 @@ struct JSONTextWriter {
         case .null: bytes.append(contentsOf: "null".utf8)
         case .bool(let bool): bytes.append(contentsOf: (bool ? "true" : "false").utf8)
         case .integer(let integer): write(Int64(integer))
+        case .unsignedInteger(let integer): bytes.append(contentsOf: String(integer).utf8)
         case .number(let number):
             if number.isFinite, number.rounded() == number, abs(number) < 1e15 {
                 write(Int64(number))

@@ -57,7 +57,7 @@ struct JSONValueCodingTests {
         #expect(throws: DecodingError.self) { try JSONValueDecoder().decode(Int.self, from: JSONValue.string("x")) }
         #expect(throws: DecodingError.self) { try JSONValueDecoder().decode([Int].self, from: JSONValue.object([:])) }
         #expect(throws: EncodingError.self) { try JSONValueEncoder().encode(Double.infinity) }
-        #expect(try JSONValueEncoder().encode(UInt64.max) == .number(Double(UInt64.max)))
+        #expect(try JSONValueEncoder().encode(UInt64.max) == .unsignedInteger(.max))
         #expect(try JSONValueEncoder().encode(Optional<Int>.none) == .null)
     }
 

@@ -29,7 +29,15 @@ extension JSONValue {
         return locations.count
     }
 
-    /// Transforms every node selected by `path`; returning `nil` removes the node.
+    /// What ``map(_:_:)`` does to a node.
+    public enum Change: Hashable, Sendable {
+        /// Puts this value in the node's place.
+        case replace(JSONValue)
+        /// Removes the node. Removing the root leaves `null`.
+        case remove
+    }
+
+    /// Changes every node selected by `path` to what `transform` returns for it.
     ///
     /// `path` is evaluated once, before anything changes. Each distinct location it selects is then changed once,
     /// deepest first and, within an array, highest index first: a removal never shifts a location still to come.
@@ -39,19 +47,16 @@ extension JSONValue {
     /// If `transform` throws, the changes made before it stay. `JSONValue` is a value type, so to change all or
     /// nothing, transform a copy and assign it back when `map` returns.
     ///
-    /// - Note: `JSONValue` is `ExpressibleByNilLiteral`, so in `condition ? value : nil` Swift infers
-    ///   `nil` as `JSONValue.null` (which *sets* null). Use `return nil` from an `if` to remove.
     /// - Returns: The number of distinct locations `path` selected.
     /// - Throws: ``JSONPath/EvaluationError`` when `path` fails to evaluate, or what `transform` throws.
     @discardableResult
-    public mutating func map(_ path: JSONPath, _ transform: (JSONValue) throws -> JSONValue?) throws -> Int {
+    public mutating func map(_ path: JSONPath, _ transform: (JSONValue) throws -> Change) throws -> Int {
         let locations = try mutationLocations(path)
         for location in locations {
             guard let current = self[location] else { continue }
-            if let replacement = try transform(current) {
-                setExisting(replacement, at: location)
-            } else {
-                remove(at: location)
+            switch try transform(current) {
+            case .replace(let replacement): setExisting(replacement, at: location)
+            case .remove: remove(at: location)
             }
         }
         return locations.count
@@ -209,7 +214,7 @@ extension JSONValue {
         switch self {
         case .null: "null"
         case .bool: "boolean"
-        case .integer, .number: "number"
+        case .integer, .unsignedInteger, .number: "number"
         case .string: "string"
         case .array: "array"
         case .object: "object"

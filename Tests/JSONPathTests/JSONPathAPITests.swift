@@ -105,7 +105,8 @@ struct JSONParserTests {
         #expect(try JSONValue(parsing: "-9223372036854775808") == .integer(Int.min))
         #expect(try JSONValue(parsing: "-9223372036854775809") == .number(-9_223_372_036_854_775_809.0))
         #expect(try JSONValue(parsing: "-0") == .integer(0))
-        #expect(try JSONValue(parsing: "18446744073709551615") == .number(18_446_744_073_709_551_615.0))
+        #expect(try JSONValue(parsing: "18446744073709551615") == .unsignedInteger(.max))
+        #expect(try JSONValue(parsing: "18446744073709551616") == .number(18_446_744_073_709_551_616.0))
     }
 
     @Test(arguments: [

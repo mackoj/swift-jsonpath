@@ -36,14 +36,26 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "1.0.0"),
+    .package(url: "https://github.com/mackoj/swift-jsonpath.git", from: "1.2.0"),
 ],
 targets: [
     .target(name: "MyTool", dependencies: [.product(name: "JSONPath", package: "swift-jsonpath")]),
 ]
 ```
 
-1.x keeps the 1.0 API: a later 1.x release adds to it without breaking it, and `from: "1.0.0"` accepts every one.
+1.2 changed some of the 1.0 API, before anyone else depended on it (see [Migrating from 1.1](#migrating-from-11)). From
+1.2 on, a later 1.x release adds to the API without breaking it.
+
+### Migrating from 1.1
+
+- **`map(_:_:)` returns a `JSONValue.Change`**: `.replace(value)` where the closure returned `value`, and `.remove` where it
+  returned `nil`. `condition ? value : nil` used to write `null`.
+- **`JSONValue` has a new case**, `.unsignedInteger(UInt64)`, for integers above `Int.max`, which were a rounded
+  `.number`. A `switch` over every case needs it, and one with a `default` still compiles but no longer sees these as
+  `.number`: read `doubleValue` where any number will do.
+- **Names compare by code point**, as RFC 9535 and RFC 8259 ask: `"é"` written as one code point or as two is two
+  members, in objects, paths, pointers and `Codable` keys. They used to merge, and the last value won.
+- **`JSONPath.ParseError`'s `description`** ends with the position. `message` is unchanged.
 
 ### Migrating from 0.x
 
@@ -201,7 +213,7 @@ try copy.set(["title": "Dune", "price": 9.99], at: JSONPointer("/store/book/-"))
 var copy = document
 try copy.replace(JSONPath("$..price"), with: 0)
 try copy.remove(JSONPath("$.store.bicycle"))
-try copy.map(JSONPath("$..title")) { .string($0.stringValue!.uppercased()) }   // return nil to remove
+try copy.map(JSONPath("$..title")) { .replace(.string($0.stringValue!.uppercased())) }   // or .remove
 try copy.set("new", at: JSONPointer("/store/book/0/tag"))
 try copy.set(1, at: NormalizedPath(["store", "book", 0, "price"]))
 ```
@@ -218,9 +230,15 @@ let dune = try JSONValueDecoder().decode(Book.self, parsing: #"{"title": "Dune",
 
 To decode a whole document, `decode(_:parsing:)` reads JSON text, a `Span<UInt8>` or bytes without building a
 `JSONValue` first: strings and numbers are read from the bytes only when a property asks for them. It decodes what
-`JSONValue(parsing:)` and `decode(_:from:)` would, except that a `UInt64` above `Int.max` is exact (a `JSONValue`
-holds it as a rounded `Double`), and a parse error comes as the `underlyingError` of a
+`JSONValue(parsing:)` and `decode(_:from:)` would, and a parse error comes as the `underlyingError` of a
 `DecodingError.dataCorrupted`. On the 1.4 MB store of `Benchmarks/` it takes 33 ms where the two steps take 43 ms.
+
+Foundation's `URL` and `Decimal` rely on `JSONDecoder` and `JSONEncoder` treating them specially, which a library
+without Foundation cannot do. Decode a type that holds one from the value's bytes:
+
+```swift
+let link = try JSONDecoder().decode(Link.self, from: Data(value.jsonBytes()))
+```
 
 `JSONValueEncoder` leaves a `nil` optional property out, as synthesized `Encodable` conformances ask; set its
 `nilEncoding` to `.null` to write the member as `null` instead, as swift-serialization's macros do.
@@ -259,9 +277,11 @@ they also pass on the errors your closures and `Codable` types throw.
 - **Missing is not `null`.** `$.a` on `{"a": null}` selects one `null`; on `{}` it selects nothing.
   `value["a"]` and `JSONPointer.resolve(in:)` return `.null` for the one and `nil` for the other.
 - **Duplicate keys.** `JSONValue(parsing:)` keeps the last value of a repeated key, at the position of
-  its first occurrence: `{"k": 1, "z": 0, "k": 2}` is `{"k": 2, "z": 0}`.
-- **Numbers.** An integer that fits in `Int` is an exact `.integer`; any other number, with a fraction,
-  an exponent or too large for `Int`, is a `.number` (`Double`, 53 bits of precision). One too
+  its first occurrence: `{"k": 1, "z": 0, "k": 2}` is `{"k": 2, "z": 0}`. Keys are the same when their Unicode
+  code points are.
+- **Numbers.** An integer that fits in `Int` is an exact `.integer`, and a larger one that fits in `UInt64` an exact
+  `.unsignedInteger`; any other number, with a fraction, an exponent or more digits, is a `.number`
+  (`Double`, 53 bits of precision). One too
   large for a `Double`, such as `1e400`, is a `ParseError`. A whole
   `.number` prints without a fraction, so `1.0` reads back as `1`. `==` on `JSONValue` compares cases,
   so `.integer(1) != .number(1)`; filters and `intValue` compare numbers by value.
