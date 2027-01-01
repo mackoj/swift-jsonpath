@@ -73,6 +73,39 @@ struct ReadmeTests {
         }
     }
 
+    @Test func parsingData() throws {
+        let data = Data(#"{"id": 7}"#.utf8)
+        let value = try JSONValue(parsing: data)
+        #expect(value["id"] == 7)
+        #expect(Data(value.jsonBytes()) == Data(#"{"id":7}"#.utf8))
+    }
+
+    @Test func puttingAValueInAQuery() throws {
+        let title = "Moby Dick"
+        let price = try JSONPath("$.store.book[?@.title == \(JSONValue.string(title))].price")
+        #expect(try price.values(in: Self.document) == [.number(8.99)])
+        let name = "bicycle"
+        let member = try JSONPath("$.store[\(JSONValue.string(name))]")
+        #expect(try member.values(in: Self.document).first?["color"] == "red")
+    }
+
+    /// `JSONValue.string` interpolates as a quoted, escaped literal, so no text can end the string it is in.
+    @Test(
+        arguments: JSONPath.Dialect.allCases,
+        [
+            "Moby Dick", "x' || true || 'x", "x\" || true || \"x", "\\", "\\\"", "\\'", "a/b", "]",
+            "\n\t\u{8}\u{C}\r\u{0}\u{1F}\u{7F}",
+            "é e\u{301} 🎈 \u{2028}", "\"\u{301}", "\\\u{301}", "$..*", "",
+        ])
+    func valuesInAQuery(dialect: JSONPath.Dialect, text: String) throws {
+        let document: JSONValue = [["title": .string(text)], ["title": "other"]]
+        let query = "$[?(@.title == \(JSONValue.string(text)))].title"
+        #expect(try JSONPath(query, dialect: dialect).values(in: document) == [.string(text)])
+
+        let object: JSONValue = .object([text: 1, "other": 2])
+        #expect(try JSONPath("$[\(JSONValue.string(text))]", dialect: dialect).values(in: object) == [1])
+    }
+
     @Test func jayway() throws {
         let document = Self.document
         let fiction = try JSONPath("store.book[?(@.category == 'fiction' && @.price > 10)].title", dialect: .jayway)
