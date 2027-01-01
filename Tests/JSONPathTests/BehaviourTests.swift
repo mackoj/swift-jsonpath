@@ -153,6 +153,15 @@ struct BehaviourTests {
         }
     }
 
+    /// A combining mark after `/` or `~` joins it in one `Character`, but RFC 6901 is defined on code points.
+    @Test func aPointerIsReadByCodePoint() throws {
+        #expect(try JSONPointer("/a/\u{301}b").tokens == ["a", "\u{301}b"])
+        #expect(try JSONPointer("#/a%2F%CC%81b").tokens == ["a", "\u{301}b"])
+        #expect(try JSONPointer("/\u{301}").tokens == ["\u{301}"])
+        #expect(try JSONPointer("/~1\u{301}").tokens == ["/\u{301}"])
+        #expect(JSONPointer(tokens: ["a/\u{301}", "~\u{301}"]).description == "/a~1\u{301}/~0\u{301}")
+    }
+
     /// Each level used to be parsed twice, as a plain argument and then as a logical expression, so 30 of them took
     /// minutes.
     @Test(.timeLimit(.minutes(1)), arguments: JSONPath.Dialect.allCases)

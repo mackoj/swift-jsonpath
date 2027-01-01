@@ -21,12 +21,13 @@ public struct JSONPointer: Hashable, Sendable, CustomStringConvertible, Codable 
     ///
     /// - Throws: ``ParseError``, typed (SE-0413).
     public init(_ string: String) throws(ParseError) {
-        var text = Substring(string)
+        // By code point, as RFC 6901 is defined: a combining mark after `/` joins it in one `Character`.
+        var text = Substring(string).unicodeScalars
         if text.first == "#" {
-            guard let decoded = Self.percentDecoded(text.dropFirst()) else {
+            guard let decoded = Self.percentDecoded(Substring(text.dropFirst())) else {
                 throw ParseError(pointer: string, message: "'%' must be followed by two hex digits, encoding UTF-8")
             }
-            text = Substring(decoded)
+            text = Substring(decoded).unicodeScalars
         }
         if text.isEmpty {
             tokens = []
@@ -39,16 +40,16 @@ public struct JSONPointer: Hashable, Sendable, CustomStringConvertible, Codable 
         for rawToken in text.dropFirst().split(separator: "/", omittingEmptySubsequences: false) {
             var token = ""
             var iterator = rawToken.makeIterator()
-            while let character = iterator.next() {
-                if character == "~" {
+            while let scalar = iterator.next() {
+                if scalar == "~" {
                     switch iterator.next() {
-                    case "0": token.append("~")
-                    case "1": token.append("/")
+                    case "0": token.unicodeScalars.append("~")
+                    case "1": token.unicodeScalars.append("/")
                     default:
                         throw ParseError(pointer: string, message: "'~' must be followed by '0' or '1'")
                     }
                 } else {
-                    token.append(character)
+                    token.unicodeScalars.append(scalar)
                 }
             }
             tokens.append(token)

@@ -22,10 +22,10 @@ extension Character {
 }
 
 extension String {
-    func replacingAll(_ target: Character, with replacement: String) -> String {
+    func replacingAll(_ target: Unicode.Scalar, with replacement: String) -> String {
         var result = ""
-        for character in self {
-            if character == target { result += replacement } else { result.append(character) }
+        for scalar in unicodeScalars {
+            if scalar == target { result += replacement } else { result.unicodeScalars.append(scalar) }
         }
         return result
     }
