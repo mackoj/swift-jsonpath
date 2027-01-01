@@ -102,21 +102,24 @@ struct JSONTextParser {
         case UInt8(ascii: "{"): return try parseObject(bytes)
         case UInt8(ascii: "["): return try parseArray(bytes)
         case UInt8(ascii: "\""): return .string(try parseString(bytes))
-        case UInt8(ascii: "t"): try expectLiteral(bytes, "true"); return .bool(true)
-        case UInt8(ascii: "f"): try expectLiteral(bytes, "false"); return .bool(false)
-        case UInt8(ascii: "n"): try expectLiteral(bytes, "null"); return .null
+        case UInt8(ascii: "t"): try expectLiteral(bytes, length: 4, "t", "r", "u", "e"); return .bool(true)
+        case UInt8(ascii: "f"): try expectLiteral(bytes, length: 5, "a", "l", "s", "e"); return .bool(false)
+        case UInt8(ascii: "n"): try expectLiteral(bytes, length: 4, "n", "u", "l", "l"); return .null
         case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): return try parseNumber(bytes)
         default: throw fail("unexpected character")
         }
     }
 
-    mutating func expectLiteral(_ bytes: Span<UInt8>, _ literal: String) throws(JSONValue.ParseError) {
-        let count = literal.utf8.count
-        guard index + count <= bytes.count else { throw fail("invalid literal") }
-        for (offset, byte) in literal.utf8.enumerated() where bytes[index + offset] != byte {
-            throw fail("invalid literal")
-        }
-        index += count
+    /// Moves past `true`, `false` or `null`, `length` bytes whose last four are these letters.
+    mutating func expectLiteral(
+        _ bytes: Span<UInt8>, length: Int, _ a: Unicode.Scalar, _ b: Unicode.Scalar, _ c: Unicode.Scalar,
+        _ d: Unicode.Scalar
+    ) throws(JSONValue.ParseError) {
+        let end = index + length
+        guard end <= bytes.count, bytes[end - 4] == UInt8(ascii: a), bytes[end - 3] == UInt8(ascii: b),
+            bytes[end - 2] == UInt8(ascii: c), bytes[end - 1] == UInt8(ascii: d)
+        else { throw fail("invalid literal") }
+        index = end
     }
 
     mutating func parseObject(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> JSONValue {
@@ -248,6 +251,31 @@ struct JSONTextParser {
 
     func isDigit(_ byte: UInt8) -> Bool { byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9") }
 
+    /// Moves past the bytes of a string that need no attention, 16 at a time, up to the first that does: a
+    /// quote, a backslash, a control character or, with `stopsAtNonASCII`, a byte of a longer scalar. It can stop early,
+    /// at the last 15 bytes of the document.
+    mutating func skipPlainBytes(_ bytes: Span<UInt8>, stopsAtNonASCII: Bool = false) {
+        let quote = SIMD16<UInt8>(repeating: UInt8(ascii: "\""))
+        let backslash = SIMD16<UInt8>(repeating: UInt8(ascii: "\\"))
+        let space = SIMD16<UInt8>(repeating: 0x20)
+        let highBits: UInt64 = stopsAtNonASCII ? 0x8080_8080_8080_8080 : 0
+        while bytes.count - index >= 16 {
+            let chunk = bytes.bytes.load(fromByteOffset: index, as: SIMD16<UInt8>.self)
+            let special = (chunk .< space) .| (chunk .== quote) .| (chunk .== backslash)
+            // Two words to test rather than `any(special)`, which goes lane by lane and is slower than no SIMD at all.
+            let found = bitCast(SIMD16<UInt8>().replacing(with: .max, where: special), to: SIMD2<UInt64>.self)
+            let words = bitCast(chunk, to: SIMD2<UInt64>.self)
+            for half in 0..<2 {
+                let marked = (found[half] | (words[half] & highBits)).littleEndian
+                if marked != 0 {
+                    index &+= half &* 8 &+ marked.trailingZeroBitCount / 8
+                    return
+                }
+            }
+            index &+= 16
+        }
+    }
+
     /// A string without escapes is decoded once from its bytes. With escapes, the unescaped UTF-8 is gathered in
     /// a buffer and decoded once, rather than appended scalar by scalar.
     mutating func parseString(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> String {
@@ -265,6 +293,7 @@ struct JSONTextParser {
             }
             #endif
         }
+        skipPlainBytes(bytes)
         while index < bytes.count {
             let byte = bytes[index]
             if byte == UInt8(ascii: "\"") {
@@ -310,6 +339,7 @@ struct JSONTextParser {
                     throw fail("invalid escape sequence")
                 }
                 runStart = index
+                skipPlainBytes(bytes)
                 continue
             }
             index += 1
