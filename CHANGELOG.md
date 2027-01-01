@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 (2027-01-02)
 
 Faster filters, descendant queries, text parsing and decoding, with the same results. The ideas, the first
 implementation and most of the new tests are [@hach1mi-258desu](https://github.com/hach1mi-258desu)'s, in
