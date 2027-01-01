@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.3 (2027-01-01)
+
+No API change.
 
 - `JSONValueDecoder.decode(_:parsing:)` decodes a `UInt64` or `UInt` above `Int.max` exactly. It went through a
   `Double`, so `12345678901234567890` decoded as `12345678901234567168`.
