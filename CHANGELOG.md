@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.3 (2027-01-01)
+
+No API change.
+
+- `JSONValueDecoder.decode(_:parsing:)` decodes a `UInt64` or `UInt` above `Int.max` exactly. It went through a
+  `Double`, so `12345678901234567890` decoded as `12345678901234567168`.
+- `JSONPointer` percent-decodes the URI fragment form, as RFC 6901 section 6 asks: `#/a%20b` names the member `a b`.
+  Behaviour change: a `%` without two hex digits after it, as in `#/100%`, used to be literal and now throws a
+  `JSONPointer.ParseError`; write it `%25`. Pointers without the leading `#` are unchanged.
+- `JSONPointer` splits and escapes by code point, so a `/` or `~` followed by a combining mark is recognised.
+- Decoding the results of a query reports which one failed: the coding path of the error starts with its index.
+
 ## 1.0.2 (2027-01-01)
 
 No API change.

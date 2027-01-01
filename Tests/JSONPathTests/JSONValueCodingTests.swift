@@ -143,6 +143,16 @@ struct JSONValueCodingTests {
         #expect(try JSONValueEncoder().encode(infinite)[1]?["reviews"]?[0]?["stars"] == 1)
     }
 
+    @Test func decodingQueryResultsReportsTheIndex() throws {
+        struct Pet: Decodable { let name: String }
+        let error = try #require(throws: DecodingError.self) {
+            try JSONValueDecoder().decode(Pet.self, from: [["name": "Rex"], ["name": 3]])
+        }
+        guard case .typeMismatch(_, let context) = error else { Issue.record("\(error)"); return }
+        #expect(PathRecorder.describe(context.codingPath) == "1/name")
+        #expect(try JSONValueDecoder().decode(JSONValue.self, from: [1, "a"]) == [1, "a"])
+    }
+
     @Test func printsEveryKindOfValue() throws {
         // Given strings that need escaping, multibyte text, every number shape and empty containers
         let value: JSONValue = [

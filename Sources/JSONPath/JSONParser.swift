@@ -183,7 +183,7 @@ struct JSONTextParser {
     mutating func parseNumber(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> JSONValue {
         let start = index
         let isInteger = try scanNumber(bytes)
-        if isInteger, let int = integer(bytes, start..<index) { return .integer(int) }
+        if isInteger, let int: Int = integer(bytes, start..<index) { return .integer(int) }
         let text = string(bytes, start..<index)
         guard let double = Double(text) else { throw fail("invalid number") }
         return .number(double)
@@ -218,13 +218,13 @@ struct JSONTextParser {
         return isInteger
     }
 
-    /// The integer in `range`, an optional `-` and digits, or `nil` when it does not fit in `Int`. Read from the
-    /// bytes, without making a `String` first; a negative number is built downward so `Int.min` fits.
-    func integer(_ bytes: Span<UInt8>, _ range: Range<Int>) -> Int? {
+    /// The integer in `range`, an optional `-` and digits, or `nil` when it does not fit in `I`. Read from the
+    /// bytes, without making a `String` first; a negative number is built downward so `I.min` fits.
+    func integer<I: FixedWidthInteger>(_ bytes: Span<UInt8>, _ range: Range<Int>) -> I? {
         let negative = bytes[range.lowerBound] == UInt8(ascii: "-")
-        var value = 0
+        var value: I = 0
         for index in (negative ? range.lowerBound + 1 : range.lowerBound)..<range.upperBound {
-            let digit = Int(bytes[index] &- UInt8(ascii: "0"))
+            let digit = I(truncatingIfNeeded: bytes[index] &- UInt8(ascii: "0"))
             let (shifted, overflowed) = value.multipliedReportingOverflow(by: 10)
             let (next, overflowedAgain) =
                 negative ? shifted.subtractingReportingOverflow(digit) : shifted.addingReportingOverflow(digit)
