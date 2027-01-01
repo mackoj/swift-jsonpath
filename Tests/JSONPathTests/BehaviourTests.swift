@@ -143,6 +143,16 @@ struct BehaviourTests {
         #expect(try path.values(in: ["a": 1]).count == 1)
     }
 
+    /// RFC 6901, section 6: a fragment is percent-decoded before it is read as a pointer.
+    @Test func aPointerFragmentIsPercentDecoded() throws {
+        #expect(try JSONPointer("#/a%20b/caf%C3%A9/%7E1").tokens == ["a b", "café", "/"])
+        #expect(try JSONPointer("#/a%2fb").tokens == ["a", "b"])
+        #expect(try JSONPointer("/a%20b").tokens == ["a%20b"])
+        for malformed in ["#/%", "#/%2", "#/%zz", "#/%+1", "#/%FF"] {
+            #expect(throws: JSONPointer.ParseError.self) { try JSONPointer(malformed) }
+        }
+    }
+
     /// Each level used to be parsed twice, as a plain argument and then as a logical expression, so 30 of them took
     /// minutes.
     @Test(.timeLimit(.minutes(1)), arguments: JSONPath.Dialect.allCases)

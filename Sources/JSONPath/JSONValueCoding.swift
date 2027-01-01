@@ -5,7 +5,7 @@
 ///
 /// ```swift
 /// struct Pet: Decodable { let name: String }
-/// let pets = try JSONValueDecoder().decode([Pet].self, from: JSONPath("$.pets[*]").values(in: document))
+/// let pets = try JSONValueDecoder().decode(Pet.self, from: JSONPath("$.pets[*]").values(in: document))
 /// ```
 ///
 /// `Sendable`, so one decoder can be shared across tasks. Not `Hashable`: `userInfo` holds `any Sendable` values.
@@ -21,13 +21,21 @@ public struct JSONValueDecoder: Sendable {
         return try T(from: decoder(for: value))
     }
 
-    /// Decodes each value of an array (e.g. the result of a JSONPath query).
+    /// Decodes each value of an array (e.g. the result of a JSONPath query). An error's coding path starts with the
+    /// index of the value at fault.
     @inlinable public func decode<T: Decodable>(_ type: T.Type, from values: [JSONValue]) throws -> [T] {
-        try values.map { try decode(type, from: $0) }
+        try values.enumerated().map { index, value in
+            if type == JSONValue.self { return value as! T }
+            return try T(from: decoder(for: value, at: index))
+        }
     }
 
     @usableFromInline func decoder(for value: JSONValue) -> any Decoder {
         ValueDecoder(value: value, path: LazyCodingPath(parent: [], last: .none), userInfo: userInfo)
+    }
+
+    @usableFromInline func decoder(for value: JSONValue, at index: Int) -> any Decoder {
+        ValueDecoder(value: value, path: LazyCodingPath(parent: [], last: .index(index)), userInfo: userInfo)
     }
 }
 

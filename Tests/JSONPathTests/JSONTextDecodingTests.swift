@@ -106,6 +106,24 @@ struct JSONTextDecodingTests {
         #expect(try JSONValueDecoder().decode(String?.self, parsing: "null") == nil)
     }
 
+    /// A `JSONValue` holds these as a `Double`, so only decoding the text itself can be exact.
+    @Test func wholeNumbersAboveIntMaxDecodeExactly() throws {
+        struct Counter: Decodable { let count: UInt64 }
+        let decoder = JSONValueDecoder()
+        #expect(
+            try decoder.decode([UInt64].self, parsing: "[12345678901234567890, 18446744073709551615, -0]")
+                == [12_345_678_901_234_567_890, .max, 0])
+        #expect(try decoder.decode(UInt64.self, parsing: "12345678901234567890") == 12_345_678_901_234_567_890)
+        #expect(
+            try decoder.decode(Counter.self, parsing: #"{"count": 12345678901234567890}"#).count
+                == 12_345_678_901_234_567_890)
+        #expect(try decoder.decode([Int8].self, parsing: "[-128, 127]") == [-128, 127])
+        #expect(throws: DecodingError.self) { try decoder.decode(UInt64.self, parsing: "18446744073709551616") }
+        #expect(throws: DecodingError.self) { try decoder.decode(UInt64.self, parsing: "-1") }
+        #expect(throws: DecodingError.self) { try decoder.decode(Int.self, parsing: "9223372036854775808") }
+        #expect(throws: DecodingError.self) { try decoder.decode(Int8.self, parsing: "-129") }
+    }
+
     @Test func malformedTextFailsWhereParsingFails() throws {
         let inputs = [
             "", "[1,", "{\"a\" 1}", "{\"a\": 1,}", "[1 2]", "tru", "nul", "01", "-", "1.", "1e", "\"abc", "\"\\x\"",

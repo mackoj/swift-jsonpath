@@ -22,8 +22,8 @@ the IETF standard and the widely deployed Jayway dialect, with JSON Pointer (RFC
   swift-testing, and agrees with Sextant on every input of a differential run except where Sextant
   is buggy.
 - **RFC 6901** ([JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901)): `JSONPointer` parses,
-  escapes (`~0`, `~1`) and resolves pointers, accepts the URI fragment form (`#/a/b`), converts from
-  a query's normalized paths, and sets values, appending to an array with `-`.
+  escapes (`~0`, `~1`) and resolves pointers, accepts the URI fragment form, percent-decoded
+  (`#/a%20b`), converts from a query's normalized paths, and sets values, appending to an array with `-`.
 - Token ranges for **syntax colouring**, in both dialects.
 - Normalized paths, and **mutations** driven by paths: replace, remove, map, set by JSON Pointer.
 - `JSONValue`: an order-preserving JSON model with a strict RFC 8259 **parser**, a pretty printer
@@ -199,7 +199,8 @@ let dune = try JSONValueDecoder().decode(Book.self, parsing: #"{"title": "Dune",
 
 To decode a whole document, `decode(_:parsing:)` reads JSON text, a `Span<UInt8>` or bytes without building a
 `JSONValue` first: strings and numbers are read from the bytes only when a property asks for them. It decodes what
-`JSONValue(parsing:)` and `decode(_:from:)` would, and a parse error comes as the `underlyingError` of a
+`JSONValue(parsing:)` and `decode(_:from:)` would, except that a `UInt64` above `Int.max` is exact (a `JSONValue`
+holds it as a rounded `Double`), and a parse error comes as the `underlyingError` of a
 `DecodingError.dataCorrupted`. On the 1.4 MB store of `Benchmarks/` it takes 33 ms where the two steps take 43 ms.
 
 `JSONValueEncoder` leaves a `nil` optional property out, as synthesized `Encodable` conformances ask; set its

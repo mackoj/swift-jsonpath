@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `JSONValueDecoder.decode(_:parsing:)` decodes a `UInt64` or `UInt` above `Int.max` exactly. It went through a
+  `Double`, so `12345678901234567890` decoded as `12345678901234567168`.
+- `JSONPointer` percent-decodes the URI fragment form, as RFC 6901 section 6 asks: `#/a%20b` names the member `a b`.
+  A malformed escape throws a `JSONPointer.ParseError`.
+- Decoding the results of a query reports which one failed: the coding path of the error starts with its index.
+
 ## 1.0.2 (2027-01-01)
 
 No API change.

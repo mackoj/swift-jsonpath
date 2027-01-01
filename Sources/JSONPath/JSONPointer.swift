@@ -16,12 +16,18 @@ public struct JSONPointer: Hashable, Sendable, CustomStringConvertible, Codable 
         public var description: String { "Invalid JSON Pointer '\(pointer)': \(message)" }
     }
 
-    /// Parses a pointer such as `/paths/~1pets/get`. A leading `#` (URI fragment form) is accepted.
+    /// Parses a pointer such as `/paths/~1pets/get`. After a leading `#` (the URI fragment form), the
+    /// pointer is percent-decoded first: `#/a%20b` is `/a b` (RFC 6901, section 6).
     ///
     /// - Throws: ``ParseError``, typed (SE-0413).
     public init(_ string: String) throws(ParseError) {
         var text = Substring(string)
-        if text.first == "#" { text = text.dropFirst() }
+        if text.first == "#" {
+            guard let decoded = Self.percentDecoded(text.dropFirst()) else {
+                throw ParseError(pointer: string, message: "'%' must be followed by two hex digits, encoding UTF-8")
+            }
+            text = Substring(decoded)
+        }
         if text.isEmpty {
             tokens = []
             return
@@ -48,6 +54,25 @@ public struct JSONPointer: Hashable, Sendable, CustomStringConvertible, Codable 
             tokens.append(token)
         }
         self.tokens = tokens
+    }
+
+    /// `text` with each `%XX` replaced by its byte, or `nil` when one is malformed or the bytes are not UTF-8.
+    private static func percentDecoded(_ text: Substring) -> String? {
+        var bytes: [UInt8] = []
+        var utf8 = text.utf8.makeIterator()
+        while let byte = utf8.next() {
+            guard byte == UInt8(ascii: "%") else {
+                bytes.append(byte)
+                continue
+            }
+            guard let high = utf8.next().flatMap({ Character(Unicode.Scalar($0)).hexDigitValue }),
+                let low = utf8.next().flatMap({ Character(Unicode.Scalar($0)).hexDigitValue })
+            else { return nil }
+            bytes.append(UInt8(high * 16 + low))
+        }
+        let decoded = String(decoding: bytes, as: UTF8.self)
+        // Decoding replaces what is not UTF-8, so only valid bytes come back unchanged.
+        return decoded.utf8.elementsEqual(bytes) ? decoded : nil
     }
 
     /// The escaped string form, e.g. `/paths/~1pets/get`.

@@ -5,7 +5,8 @@ extension JSONValueDecoder {
     ///
     /// Reads the same text as `JSONValue(parsing:)` and decodes what decoding that value would: checking the text
     /// takes one pass, and strings and numbers are only read from the bytes when a property asks for them, so the
-    /// members a type ignores cost nothing.
+    /// members a type ignores cost nothing. One difference: a `UInt64` or `UInt` above `Int.max` decodes exactly,
+    /// where a ``JSONValue`` holds it as a rounded `Double`.
     ///
     /// ```swift
     /// let store = try JSONValueDecoder().decode(Store.self, parsing: bytes.span)
@@ -106,6 +107,17 @@ final class JSONTape {
         return try Self.withSpan(of: bytes) { span in
             Result { () throws(JSONValue.ParseError) in try parser.parseValue(span) }
         }.get()
+    }
+
+    /// The number at `entry`, when it is written without fraction or exponent and fits in `I`.
+    func integer<I: FixedWidthInteger>(at entry: Int) -> I? {
+        var parser = JSONTextParser()
+        let start = entries[entry].offset
+        parser.index = start
+        return Self.withSpan(of: bytes) { span in
+            guard (try? parser.scanNumber(span)) == true else { return nil }
+            return parser.integer(span, start..<parser.index)
+        }
     }
 
     /// The text of the string at `entry`.
@@ -266,7 +278,8 @@ extension JSONTextParser {
 // MARK: - Decoding from the tape
 
 /// Decodes one value of a ``JSONTape``. Scalars are converted, and errors worded, by a ``ValueDecoder`` over the
-/// value read from the bytes, so decoding text and decoding the ``JSONValue`` parsed from it agree.
+/// value read from the bytes, so decoding text and decoding the ``JSONValue`` parsed from it agree, except
+/// on integers above `Int.max`, which only the text holds exactly.
 private struct TapeDecoder: Decoder {
     let tape: JSONTape
     let entry: Int
@@ -292,6 +305,13 @@ private struct TapeDecoder: Decoder {
     func decodeString() throws -> String {
         guard kind == .string else { throw try valueDecoder().mismatch("a string") }
         return try tape.string(at: entry)
+    }
+
+    /// An integer. One above `Int.max` is read again from the bytes: a ``JSONValue`` holds it as a rounded `Double`.
+    func decodeInteger<I: FixedWidthInteger>(_ type: I.Type) throws -> I {
+        let decoder = try valueDecoder()
+        if case .number = decoder.value, let integer: I = tape.integer(at: entry) { return integer }
+        return try decoder.decodeInteger(type)
     }
 
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
@@ -407,7 +427,7 @@ private struct TapeKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtoco
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T { try child(key).decode(type) }
 
     private func integer<I: FixedWidthInteger>(_ type: I.Type, _ key: Key) throws -> I {
-        try child(key).valueDecoder().decodeInteger(type)
+        try child(key).decodeInteger(type)
     }
 
     func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T? {
@@ -476,16 +496,16 @@ private struct TapeUnkeyedContainer: UnkeyedDecodingContainer {
     mutating func decode(_ type: String.Type) throws -> String { try next().decodeString() }
     mutating func decode(_ type: Double.Type) throws -> Double { try next().valueDecoder().decodeDouble() }
     mutating func decode(_ type: Float.Type) throws -> Float { Float(try next().valueDecoder().decodeDouble()) }
-    mutating func decode(_ type: Int.Type) throws -> Int { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int8.Type) throws -> Int8 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int16.Type) throws -> Int16 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int32.Type) throws -> Int32 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: Int64.Type) throws -> Int64 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt.Type) throws -> UInt { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt8.Type) throws -> UInt8 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt16.Type) throws -> UInt16 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt32.Type) throws -> UInt32 { try next().valueDecoder().decodeInteger(type) }
-    mutating func decode(_ type: UInt64.Type) throws -> UInt64 { try next().valueDecoder().decodeInteger(type) }
+    mutating func decode(_ type: Int.Type) throws -> Int { try next().decodeInteger(type) }
+    mutating func decode(_ type: Int8.Type) throws -> Int8 { try next().decodeInteger(type) }
+    mutating func decode(_ type: Int16.Type) throws -> Int16 { try next().decodeInteger(type) }
+    mutating func decode(_ type: Int32.Type) throws -> Int32 { try next().decodeInteger(type) }
+    mutating func decode(_ type: Int64.Type) throws -> Int64 { try next().decodeInteger(type) }
+    mutating func decode(_ type: UInt.Type) throws -> UInt { try next().decodeInteger(type) }
+    mutating func decode(_ type: UInt8.Type) throws -> UInt8 { try next().decodeInteger(type) }
+    mutating func decode(_ type: UInt16.Type) throws -> UInt16 { try next().decodeInteger(type) }
+    mutating func decode(_ type: UInt32.Type) throws -> UInt32 { try next().decodeInteger(type) }
+    mutating func decode(_ type: UInt64.Type) throws -> UInt64 { try next().decodeInteger(type) }
     mutating func decode<T: Decodable>(_ type: T.Type) throws -> T { try next().decode(type) }
 
     mutating func nestedContainer<NestedKey: CodingKey>(
@@ -510,15 +530,15 @@ private struct TapeSingleValueContainer: SingleValueDecodingContainer {
     func decode(_ type: String.Type) throws -> String { try decoder.decodeString() }
     func decode(_ type: Double.Type) throws -> Double { try decoder.valueDecoder().decodeDouble() }
     func decode(_ type: Float.Type) throws -> Float { Float(try decoder.valueDecoder().decodeDouble()) }
-    func decode(_ type: Int.Type) throws -> Int { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int8.Type) throws -> Int8 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int16.Type) throws -> Int16 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int32.Type) throws -> Int32 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: Int64.Type) throws -> Int64 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt.Type) throws -> UInt { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt8.Type) throws -> UInt8 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt16.Type) throws -> UInt16 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt32.Type) throws -> UInt32 { try decoder.valueDecoder().decodeInteger(type) }
-    func decode(_ type: UInt64.Type) throws -> UInt64 { try decoder.valueDecoder().decodeInteger(type) }
+    func decode(_ type: Int.Type) throws -> Int { try decoder.decodeInteger(type) }
+    func decode(_ type: Int8.Type) throws -> Int8 { try decoder.decodeInteger(type) }
+    func decode(_ type: Int16.Type) throws -> Int16 { try decoder.decodeInteger(type) }
+    func decode(_ type: Int32.Type) throws -> Int32 { try decoder.decodeInteger(type) }
+    func decode(_ type: Int64.Type) throws -> Int64 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt.Type) throws -> UInt { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt8.Type) throws -> UInt8 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt16.Type) throws -> UInt16 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt32.Type) throws -> UInt32 { try decoder.decodeInteger(type) }
+    func decode(_ type: UInt64.Type) throws -> UInt64 { try decoder.decodeInteger(type) }
     func decode<T: Decodable>(_ type: T.Type) throws -> T { try decoder.decode(type) }
 }
