@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Behaviour change: JSON text with a number too large for a `Double`, such as `1e400`, throws a `JSONValue.ParseError`
+  ("number too large for a Double") at the number's offset. It used to become infinity, which prints as `null`.
+
 ## 1.0.3 (2027-01-01)
 
 No API change.

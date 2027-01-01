@@ -9,7 +9,8 @@ extension JSONValue {
 
     /// Parses JSON text (RFC 8259), preserving the order of object members.
     ///
-    /// Integers that fit in `Int` become ``integer(_:)``; other numbers become ``number(_:)``.
+    /// Integers that fit in `Int` become ``integer(_:)``; other numbers become ``number(_:)``, and one too large
+    /// for a `Double`, such as `1e400`, is an error.
     /// When an object repeats a member name, the last value wins (at the first position).
     ///
     /// - Throws: ``ParseError``, typed (SE-0413), with the byte offset of the problem.
@@ -189,9 +190,12 @@ struct JSONTextParser {
         return .number(double)
     }
 
-    /// Moves past the number at `index`, checking its syntax; whether it has neither fraction nor exponent.
+    /// Moves past the number at `index`, checking its syntax and that a `Double` can hold it; whether it has
+    /// neither fraction nor exponent.
     mutating func scanNumber(_ bytes: Span<UInt8>) throws(JSONValue.ParseError) -> Bool {
+        let start = index
         var isInteger = true
+        var exponentDigits = 0
         if bytes[index] == UInt8(ascii: "-") { index += 1 }
         guard index < bytes.count, isDigit(bytes[index]) else { throw fail("invalid number") }
         if bytes[index] == UInt8(ascii: "0") {
@@ -213,7 +217,14 @@ struct JSONTextParser {
                 index += 1
             }
             guard index < bytes.count, isDigit(bytes[index]) else { throw fail("invalid exponent") }
+            let digits = index
             while index < bytes.count, isDigit(bytes[index]) { index += 1 }
+            exponentDigits = index - digits
+        }
+        // At most 200 digits and an exponent of at most 99 stay below 1e300, so nearly every number skips the conversion.
+        if exponentDigits > 2 || index - start > 200, Double(string(bytes, start..<index))?.isFinite == false {
+            index = start
+            throw fail("number too large for a Double")
         }
         return isInteger
     }
