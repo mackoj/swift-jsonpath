@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.2 (2027-01-01)
+
+No API change.
 
 - A JSONPath expression nested too deeply throws a `JSONPath.ParseError` ("Nesting too deep") instead of overflowing
   the stack: brackets, parentheses and function calls nest at most 32 deep, in both Dialects.
