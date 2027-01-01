@@ -17,92 +17,84 @@ struct JaywayEvaluator {
     func evaluate(
         _ query: JSONPath.Query, current: JSONValue, tracksLocations: Bool = false
     ) throws(JSONPath.EvaluationError) -> [Node] {
-        let start = query.root == .root ? root : current
-        var results: [Node] = []
-        try run(query.segments[...], value: start, location: tracksLocations ? .root : nil, upstreamDefinite: true) {
-            results.append($0)
+        var start = Node(location: tracksLocations ? .root : nil, value: query.root == .root ? root : current)
+        var segments = query.segments[...]
+        // Leading names need no array of nodes: a filter evaluates `@.price` once per element.
+        while case .child(let selectors)? = segments.first, selectors.count == 1, case .name(let name, _) = selectors[0]
+        {
+            guard let child = start.value.member(name) else { return [] }
+            start = Node(location: start.location?.appending(.name(name)), value: child)
+            segments.removeFirst()
         }
-        return results
+        var nodes = [start]
+        // A loop rather than recursion, so that a path of many segments cannot exhaust the stack.
+        var upstreamDefinite = true
+        for segment in segments {
+            var next: [Node] = []
+            for node in nodes {
+                switch segment {
+                case .child(let selectors):
+                    try applyChild(selectors, to: node, upstreamDefinite: upstreamDefinite, into: &next)
+                case .descendant(let selectors):
+                    try scan(selectors, from: node, into: &next)
+                case .function(let call):
+                    let result = try JaywayFunctions.invoke(call, input: node.value, evaluator: self)
+                    next.append(Node(location: nil, value: result))
+                }
+            }
+            nodes = next
+            upstreamDefinite = upstreamDefinite && segment.isDefinite
+        }
+        return nodes
     }
 
     // MARK: - Segments
 
-    func run(
-        _ segments: ArraySlice<JSONPath.Segment>, value: JSONValue, location: NormalizedPath?,
-        upstreamDefinite: Bool, emit: (Node) throws(JSONPath.EvaluationError) -> Void
-    ) throws(JSONPath.EvaluationError) {
-        guard let segment = segments.first else {
-            try emit(Node(location: location, value: value))
-            return
-        }
-        let rest = segments.dropFirst()
-        switch segment {
-        case .child(let selectors):
-            try applyChild(
-                selectors, value: value, location: location, upstreamDefinite: upstreamDefinite,
-                rest: rest, emit: emit)
-        case .descendant(let selectors):
-            try scan(selectors, value: value, location: location, rest: rest, emit: emit)
-        case .function(let call):
-            let result = try JaywayFunctions.invoke(call, input: value, evaluator: self)
-            try run(rest, value: result, location: nil, upstreamDefinite: upstreamDefinite, emit: emit)
-        }
-    }
-
     func applyChild(
-        _ selectors: [JSONPath.Selector], value: JSONValue, location: NormalizedPath?, upstreamDefinite: Bool,
-        rest: ArraySlice<JSONPath.Segment>, emit: (Node) throws(JSONPath.EvaluationError) -> Void
+        _ selectors: [JSONPath.Selector], to node: Node, upstreamDefinite: Bool, into results: inout [Node]
     ) throws(JSONPath.EvaluationError) {
-        let definite = upstreamDefinite && JSONPath.Segment.child(selectors).isDefinite
-        func next(_ child: JSONValue, _ element: NormalizedPath.Element?) throws(JSONPath.EvaluationError) {
-            try run(
-                rest, value: child, location: element.flatMap { location?.appending($0) } ?? location,
-                upstreamDefinite: definite, emit: emit)
+        let value = node.value
+        func select(_ child: JSONValue, _ element: NormalizedPath.Element) {
+            results.append(Node(location: node.location?.appending(element), value: child))
         }
         for selector in selectors {
             switch selector {
             case .name(let name, _):
                 if let child = value.member(name) {
-                    try next(child, .name(name))
+                    select(child, .name(name))
                 }
             case .wildcard:
                 switch value {
                 case .object(let object):
-                    for (key, child) in object { try next(child, .name(key)) }
+                    for (key, child) in object { select(child, .name(key)) }
                 case .array(let array):
-                    for (index, child) in array.enumerated() { try next(child, .index(index)) }
+                    for (index, child) in array.enumerated() { select(child, .index(index)) }
                 default: break
                 }
             case .index(let index):
                 if case .array(let array) = value {
                     let resolved = index < 0 ? array.count + index : index
-                    if array.indices.contains(resolved) { try next(array[resolved], .index(resolved)) }
+                    if array.indices.contains(resolved) { select(array[resolved], .index(resolved)) }
                 }
             case .slice(let start, let end, let step):
                 if case .array(let array) = value {
                     for index in Self.sliceIndices(count: array.count, start: start, end: end, step: step) {
-                        try next(array[index], .index(index))
+                        select(array[index], .index(index))
                     }
                 }
             case .filter(let expression):
                 switch value {
                 case .object:
-                    if accept(expression, current: value) {
-                        try run(rest, value: value, location: location, upstreamDefinite: false, emit: emit)
-                    }
+                    if accept(expression, current: value) { results.append(node) }
                 case .array(let array):
                     for (index, child) in array.enumerated() where accept(expression, current: child) {
-                        try run(
-                            rest, value: child, location: location?.appending(.index(index)), upstreamDefinite: false,
-                            emit: emit)
+                        select(child, .index(index))
                     }
                 default:
                     if upstreamDefinite {
                         throw JSONPath.EvaluationError("Filter can not be applied to primitives.")
                     }
-                    if accept(expression, current: value) {
-                        try run(rest, value: value, location: location, upstreamDefinite: false, emit: emit)
-                    }
+                    if accept(expression, current: value) { results.append(node) }
                 }
             }
         }
@@ -136,8 +128,7 @@ struct JaywayEvaluator {
     // MARK: - Deep scan (`..`)
 
     func scan(
-        _ selectors: [JSONPath.Selector], value: JSONValue, location: NormalizedPath?,
-        rest: ArraySlice<JSONPath.Segment>, emit: (Node) throws(JSONPath.EvaluationError) -> Void
+        _ selectors: [JSONPath.Selector], from start: Node, into results: inout [Node]
     ) throws(JSONPath.EvaluationError) {
         let isFilter: Bool
         if selectors.count == 1, case .filter = selectors[0] { isFilter = true } else { isFilter = false }
@@ -163,38 +154,36 @@ struct JaywayEvaluator {
             return false
         }
 
-        func walk(_ node: JSONValue, _ location: NormalizedPath?) throws(JSONPath.EvaluationError) {
-            guard node.isStructured else { return }
-            if matches(node) {
-                try applyChild(
-                    selectors, value: node, location: location, upstreamDefinite: false, rest: rest, emit: emit)
+        func walk(_ node: Node) throws(JSONPath.EvaluationError) {
+            guard node.value.isStructured else { return }
+            if matches(node.value) {
+                try applyChild(selectors, to: node, upstreamDefinite: false, into: &results)
             }
-            switch node {
+            func child(_ value: JSONValue, _ element: NormalizedPath.Element) -> Node {
+                Node(location: node.location?.appending(element), value: value)
+            }
+            switch node.value {
             case .object(let object):
-                for (key, child) in object where child.isStructured { try walk(child, location?.appending(.name(key))) }
+                for (key, value) in object where value.isStructured { try walk(child(value, .name(key))) }
                 if isFilter {
-                    for (key, child) in object where !child.isStructured && matches(child) {
-                        try run(
-                            rest, value: child, location: location?.appending(.name(key)), upstreamDefinite: false,
-                            emit: emit)
+                    for (key, value) in object where !value.isStructured && matches(value) {
+                        results.append(child(value, .name(key)))
                     }
                 }
             case .array(let array):
-                for (index, child) in array.enumerated() where child.isStructured {
-                    try walk(child, location?.appending(.index(index)))
+                for (index, value) in array.enumerated() where value.isStructured {
+                    try walk(child(value, .index(index)))
                 }
                 if isFilter {
-                    for (index, child) in array.enumerated() where !child.isStructured && matches(child) {
-                        try run(
-                            rest, value: child, location: location?.appending(.index(index)), upstreamDefinite: false,
-                            emit: emit)
+                    for (index, value) in array.enumerated() where !value.isStructured && matches(value) {
+                        results.append(child(value, .index(index)))
                     }
                 }
             default:
                 break
             }
         }
-        try walk(value, location)
+        try walk(start)
     }
 
     // MARK: - Filters

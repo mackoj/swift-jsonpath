@@ -226,7 +226,8 @@ Every step throws one error type of the library's own, so a `catch` reads `messa
 | `set(_:at:)` | `JSONValue.MutationError` |
 
 An invalid query throws, a valid query that selects nothing returns `[]`, and a valid query that
-fails at evaluation throws `EvaluationError`. `map(_:_:)` and the `Codable` bridge throw `any Error`:
+fails at evaluation throws `EvaluationError`. Brackets, parentheses and function calls nest at most 32 deep in a
+query; deeper is a `ParseError`. `map(_:_:)` and the `Codable` bridge throw `any Error`:
 they also pass on the errors your closures and `Codable` types throw.
 
 ### Behaviour

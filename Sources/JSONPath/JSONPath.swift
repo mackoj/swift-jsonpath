@@ -26,6 +26,8 @@ public struct JSONPath: Hashable, Sendable, CustomStringConvertible {
 
     /// Compiles a JSONPath expression.
     ///
+    /// Brackets, parentheses and function calls nest at most 32 deep; a deeper expression is a ``ParseError``.
+    ///
     /// - Throws: ``ParseError``, typed (SE-0413), so a `catch` sees the message and position without a cast.
     public init(_ expression: String, dialect: Dialect = .rfc9535) throws(ParseError) {
         self.expression = expression

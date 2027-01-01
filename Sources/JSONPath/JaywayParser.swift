@@ -7,6 +7,9 @@
 struct JaywayParser {
     let scalars: [Unicode.Scalar]
     var position = 0
+    var depth = 0
+    /// The function calls parsed so far, by where their name starts: see ``parseRFCFunction(name:start:)``.
+    var functions: [Int: (call: Result<JSONPath.FunctionCall, JSONPath.ParseError>, end: Int)] = [:]
     /// Offset added to reported positions (when the input was prefixed with `$.`).
     let reportedOffset: Int
 
@@ -179,6 +182,9 @@ struct JaywayParser {
 
     mutating func parseFunctionCall(name: String, tokenStart: Int) throws(JSONPath.ParseError) -> JSONPath.FunctionCall
     {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= RFC9535Parser.maximumDepth else { throw error("Nesting too deep") }
         position += 1  // (
         var arguments: [JSONPath.FunctionArgument] = []
         skipWhitespace()
@@ -212,6 +218,9 @@ struct JaywayParser {
     // MARK: Brackets
 
     mutating func parseBracket(context: Context) throws(JSONPath.ParseError) -> [JSONPath.Selector] {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= RFC9535Parser.maximumDepth else { throw error("Nesting too deep") }
         let tokenStart = position
         position += 1  // [
         skipWhitespace()
@@ -369,6 +378,9 @@ struct JaywayParser {
             throw error("Unexpected character after '!'", at: start)
         }
         if current == "(" {
+            depth += 1
+            defer { depth -= 1 }
+            guard depth <= RFC9535Parser.maximumDepth else { throw error("Nesting too deep") }
             position += 1
             let inner = try parseOr()
             skipWhitespace()
@@ -459,7 +471,22 @@ struct JaywayParser {
         }
     }
 
+    /// Parses each call once: an argument may be read twice, as a value and then as a logical expression, which would
+    /// double the work at every level of nested calls.
     mutating func parseRFCFunction(name: String, start: Int) throws(JSONPath.ParseError) -> JSONPath.FunctionCall {
+        if let parsed = functions[start] {
+            position = parsed.end
+            return try parsed.call.get()
+        }
+        let call = Result { () throws(JSONPath.ParseError) in try parseNewRFCFunction(name: name) }
+        functions[start] = (call, position)
+        return try call.get()
+    }
+
+    private mutating func parseNewRFCFunction(name: String) throws(JSONPath.ParseError) -> JSONPath.FunctionCall {
+        depth += 1
+        defer { depth -= 1 }
+        guard depth <= RFC9535Parser.maximumDepth else { throw error("Nesting too deep") }
         position += 1  // (
         var arguments: [JSONPath.FunctionArgument] = []
         skipWhitespace()
