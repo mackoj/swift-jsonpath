@@ -261,7 +261,8 @@ they also pass on the errors your closures and `Codable` types throw.
 - **Duplicate keys.** `JSONValue(parsing:)` keeps the last value of a repeated key, at the position of
   its first occurrence: `{"k": 1, "z": 0, "k": 2}` is `{"k": 2, "z": 0}`.
 - **Numbers.** An integer that fits in `Int` is an exact `.integer`; any other number, with a fraction,
-  an exponent or too large for `Int`, is a `.number` (`Double`, 53 bits of precision). A whole
+  an exponent or too large for `Int`, is a `.number` (`Double`, 53 bits of precision). One too
+  large for a `Double`, such as `1e400`, is a `ParseError`. A whole
   `.number` prints without a fraction, so `1.0` reads back as `1`. `==` on `JSONValue` compares cases,
   so `.integer(1) != .number(1)`; filters and `intValue` compare numbers by value.
 - **Mutations.** `replace`, `remove` and `map` evaluate the path once, before changing anything, then

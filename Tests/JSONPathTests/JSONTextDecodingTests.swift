@@ -98,12 +98,32 @@ struct JSONTextDecodingTests {
     }
 
     @Test func numbersConvertAsFromAValue() throws {
-        let text = #"[3, 3.0, -0, 1e2, 9223372036854775807, 1e400, -12.5]"#
+        let text = #"[3, 3.0, -0, 1e2, 9223372036854775807, 1e308, -12.5]"#
         #expect(try JSONValueDecoder().decode([Double].self, parsing: text) == throughAValue([Double].self, text))
         #expect(try JSONValueDecoder().decode([Int].self, parsing: "[3, 3.0, 1e2]") == [3, 3, 100])
         #expect(throws: DecodingError.self) { try JSONValueDecoder().decode(Int.self, parsing: "3.5") }
         #expect(throws: DecodingError.self) { try JSONValueDecoder().decode(UInt8.self, parsing: "300") }
         #expect(try JSONValueDecoder().decode(String?.self, parsing: "null") == nil)
+    }
+
+    /// Such a number used to become infinity, which prints as `null`.
+    @Test func numbersTooLargeForADoubleFail() throws {
+        let digits = String(repeating: "9", count: 400)
+        for number in ["1e400", "-1e400", "1.5E+309", digits, "-" + digits, digits + ".5", digits.prefix(250) + "e99"] {
+            let text = #"{"a": [1, "# + number + "]}"
+            let error = try #require(throws: JSONValue.ParseError.self) { try JSONValue(parsing: text) }
+            #expect(error.message == "number too large for a Double" && error.offset == 10)
+            let decoding = try #require(throws: DecodingError.self) {
+                try JSONValueDecoder().decode(JSONValue.self, parsing: text)
+            }
+            guard case .dataCorrupted(let context) = decoding else { Issue.record("\(decoding)"); continue }
+            #expect(context.underlyingError as? JSONValue.ParseError == error)
+        }
+        // The largest Double, the same with as many digits as it takes, and numbers too small to tell from zero
+        let largest = "1" + String(repeating: "0", count: 308)
+        #expect(
+            try JSONValue(parsing: "[1.7976931348623157e308, \(largest), 1e-400, 0e999]")
+                == [.number(.greatestFiniteMagnitude), .number(1e308), .number(0), .number(0)])
     }
 
     /// A `JSONValue` holds these as a `Double`, so only decoding the text itself can be exact.
