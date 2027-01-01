@@ -334,6 +334,8 @@ swift test
   Sextant-only APIs (tuples, `Decodable` coercion, in-place `JsonElement` mutation, internal compiler
   types) are adapted to the equivalent `JSONValue` / `JSONPath` APIs, and every adaptation is
   commented where it happens.
+- `Tests/JSONPathTests/FuzzTests.swift` runs thousands of expressions made of random pieces, in both Dialects, and checks
+  that none crashes the process.
 - `swift test --package-path Consumer` builds a separate package that uses the library the way an app
   does, through its public API only. Set `SWIFT_JSONPATH_VERSION` to a tag to test that release
   from GitHub instead of the checkout.
