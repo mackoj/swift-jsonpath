@@ -34,6 +34,28 @@ extension JSONPath {
         }
     }
 
+    /// Follows the leading segments made of one name or index. They select at most one node, so they need no array of
+    /// nodes: a filter evaluates `@.price` once per element. `nil` when one of them selects nothing; otherwise the node
+    /// and the index of the first segment still to evaluate.
+    static func follow(_ query: Query, from start: Node) -> (node: Node, next: Int)? {
+        var node = start
+        for (position, segment) in query.segments.enumerated() {
+            guard case .child(let selectors) = segment, selectors.count == 1 else { return (node, position) }
+            switch selectors[0] {
+            case .name(let name, _):
+                guard let child = node.value[name] else { return nil }
+                node = Node(location: node.location?.appending(.name(name)), value: child)
+            case .index(let index):
+                guard case .array(let array) = node.value else { return nil }
+                let resolved = index < 0 ? array.count + index : index
+                guard array.indices.contains(resolved) else { return nil }
+                node = Node(location: node.location?.appending(.index(resolved)), value: array[resolved])
+            default: return (node, position)
+            }
+        }
+        return (node, query.segments.count)
+    }
+
     enum Segment: Hashable, Sendable {
         /// `.name`, `.*`, `[selectors]`
         case child([Selector])

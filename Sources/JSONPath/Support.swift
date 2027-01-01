@@ -35,10 +35,16 @@ extension String {
 /// nearly always with the same pattern, and compiling a pattern costs far more than matching it. One cache lives as
 /// long as one evaluation, so nothing is shared between queries or threads.
 final class RegexCache {
-    private var compiled: [String: Regex<AnyRegexOutput>?] = [:]
+    struct Key: Hashable {
+        var pattern: String
+        /// `nil` for the I-Regexp of `match` and `search`.
+        var jaywayFlags: String?
+    }
+
+    private var compiled: [Key: Regex<AnyRegexOutput>?] = [:]
 
     /// The regex for `key`, compiled by `compile` the first time; a pattern that does not compile is remembered too.
-    func regex(_ key: String, compile: () -> Regex<AnyRegexOutput>?) -> Regex<AnyRegexOutput>? {
+    func regex(_ key: Key, compile: () -> Regex<AnyRegexOutput>?) -> Regex<AnyRegexOutput>? {
         if let regex = compiled[key] { return regex }
         let regex = compile()
         compiled[key] = .some(regex)

@@ -35,7 +35,7 @@ struct RegexpEvaluatorTestPorted {
 
     @Test func test_should_evaluate_regular_expression() throws {
         check("/true|false/", .string("true"), true)
-        check("/9.*9/", .number(9979, description: "9979"), true)
+        check("/9.*9/", .number(9979), true)
         check("/fa.*se/", .bool(false), true)
         check("/JsonNode/", JaywayValue(try JSONValue(parsing: #"{ "some": "JsonNode" }"#)), true)
         check("/NullNode/", .null, false)

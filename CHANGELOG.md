@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Faster filters, descendant queries, text parsing and decoding, with the same results. The ideas, the first
+implementation and most of the new tests are [@hach1mi-258desu](https://github.com/hach1mi-258desu)'s, in
+[#46](https://github.com/mackoj/swift-jsonpath/pull/46).
+
 ## 1.2.0 (2027-01-01)
 
 This release breaks the 1.0 API, before anyone else depended on it: the README's "Migrating from 1.1" sums up what

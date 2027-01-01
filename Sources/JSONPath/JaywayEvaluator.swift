@@ -17,19 +17,25 @@ struct JaywayEvaluator {
     func evaluate(
         _ query: JSONPath.Query, current: JSONValue, tracksLocations: Bool = false
     ) throws(JSONPath.EvaluationError) -> [Node] {
-        var start = Node(location: tracksLocations ? .root : nil, value: query.root == .root ? root : current)
-        var segments = query.segments[...]
-        // Leading names need no array of nodes: a filter evaluates `@.price` once per element.
-        while case .child(let selectors)? = segments.first, selectors.count == 1, case .name(let name, _) = selectors[0]
-        {
-            guard let child = start.value[name] else { return [] }
-            start = Node(location: start.location?.appending(.name(name)), value: child)
-            segments.removeFirst()
+        let start = Node(location: tracksLocations ? .root : nil, value: query.root == .root ? root : current)
+        guard let (node, next) = JSONPath.follow(query, from: start) else { return [] }
+        return try evaluate(query, from: node, at: next)
+    }
+
+    /// The nodes the segments of `query` from `next` on select, starting at `node`.
+    func evaluate(
+        _ query: JSONPath.Query, from node: Node, at next: Int
+    ) throws(JSONPath.EvaluationError) -> [Node] {
+        var (node, next) = (node, next)
+        // A function gives one value, which needs no array of nodes either.
+        while next < query.segments.count, case .function(let call) = query.segments[next] {
+            node = Node(location: nil, value: try JaywayFunctions.invoke(call, input: node.value, evaluator: self))
+            next += 1
         }
-        var nodes = [start]
+        var nodes = [node]
         // A loop rather than recursion, so that a path of many segments cannot exhaust the stack.
         var upstreamDefinite = true
-        for segment in segments {
+        for segment in query.segments[next...] {
             var next: [Node] = []
             for node in nodes {
                 switch segment {
@@ -245,7 +251,10 @@ struct JaywayEvaluator {
     }
 
     func exists(_ query: JSONPath.Query, current: JSONValue) -> Bool {
-        guard let nodes = try? evaluate(query, current: current) else { return false }
+        let start = Node(location: nil, value: query.root == .root ? root : current)
+        guard let (node, next) = JSONPath.follow(query, from: start) else { return false }
+        if next == query.segments.count { return true }
+        guard let nodes = try? evaluate(query, from: node, at: next) else { return false }
         return !nodes.isEmpty
     }
 
@@ -272,7 +281,10 @@ struct JaywayEvaluator {
     }
 
     func resolve(_ query: JSONPath.Query, current: JSONValue) -> JSONValue? {
-        guard let nodes = try? evaluate(query, current: current) else { return nil }
+        let start = Node(location: nil, value: query.root == .root ? root : current)
+        guard let (node, next) = JSONPath.follow(query, from: start) else { return query.isDefinite ? nil : .array([]) }
+        if next == query.segments.count { return node.value }
+        guard let nodes = try? evaluate(query, from: node, at: next) else { return nil }
         if query.isDefinite { return nodes.first?.value }
         return .array(nodes.map(\.value))
     }
@@ -281,8 +293,7 @@ struct JaywayEvaluator {
 /// A Jayway "value node": the typed view used by filter comparisons.
 enum JaywayValue {
     case string(String)
-    /// A number and the text it compares and matches as.
-    case number(JSONValue, description: String)
+    case number(JSONValue)
     case bool(Bool)
     case null
     case json(JSONValue)
@@ -292,15 +303,15 @@ enum JaywayValue {
         switch value {
         case .null: self = .null
         case .bool(let b): self = .bool(b)
-        case .integer(let i): self = .number(value, description: String(i))
-        case .unsignedInteger(let i): self = .number(value, description: String(i))
-        case .number(let d): self = .number(value, description: JaywayValue.describe(d))
+        case .integer, .unsignedInteger, .number: self = .number(value)
         case .string(let s): self = .string(s)
         case .array, .object: self = .json(value)
         }
     }
 
-    static func describe(_ double: Double) -> String {
+    /// The text a number compares and matches as.
+    static func describe(_ number: JSONValue) -> String {
+        guard case .number(let double) = number else { return number.jsonString }
         if double.rounded() == double, abs(double) < 1e15 { return String(Int64(double)) + ".0" }
         return String(double)
     }
@@ -318,17 +329,24 @@ enum JaywayValue {
 
     var numericValue: Double? {
         switch self {
-        case .number(let number, _): number.doubleValue
-        case .string(let s): Double(s.trimmingWhitespace()).flatMap { $0.isFinite ? $0 : nil }
+        case .number(let number): number.doubleValue
+        case .string(let s): Self.number(in: s)
         case .bool(let b): b ? 1 : 0
         default: nil
         }
     }
 
+    /// The finite number `text` reads as, if any.
+    private static func number(in text: String) -> Double? {
+        // Most text starts with a letter and no number does, so this skips trimming and converting it.
+        guard let first = text.utf8.first, first <= UInt8(ascii: "9") || first >= 0x80 else { return nil }
+        return Double(text.trimmingWhitespace()).flatMap { $0.isFinite ? $0 : nil }
+    }
+
     var literalValue: String? {
         switch self {
         case .string(let s): s
-        case .number(_, let description): description
+        case .number(let number): Self.describe(number)
         case .bool(let b): b ? "true" : "false"
         case .json(let value): value.canonicalJSONString
         case .null, .pattern: nil
@@ -341,20 +359,20 @@ enum JaywayValue {
     }
 
     func equals(_ other: JaywayValue) -> Bool {
-        if case .number(let a, _) = self, case .number(let b, _) = other { return a.isDeepEqual(to: b) }
+        if case .number(let a) = self, case .number(let b) = other { return a.isDeepEqual(to: b) }
         if let a = numericValue, let b = other.numericValue { return a == b }
         return literalValue == other.literalValue
     }
 
     func compare(_ other: JaywayValue) -> Int? {
-        if case .number(let a, _) = self, case .number(let b, _) = other, let less = a.isNumber(lessThan: b) {
+        if case .number(let a) = self, case .number(let b) = other, let less = a.isNumber(lessThan: b) {
             return a.isDeepEqual(to: b) ? 0 : (less ? -1 : 1)
         }
         if let a = numericValue, let b = other.numericValue {
             return a == b ? 0 : (a < b ? -1 : 1)
         }
         if let a = literalValue, let b = other.literalValue {
-            return a == b ? 0 : (Array(a.utf8).lexicographicallyPrecedes(b.utf8) ? -1 : 1)
+            return a == b ? 0 : (a.utf8.lexicographicallyPrecedes(b.utf8) ? -1 : 1)
         }
         return literalValue == other.literalValue ? 0 : nil
     }
@@ -388,7 +406,8 @@ enum JaywayValue {
             guard case .pattern(let pattern, let flags) = patternValue else { return .error }
             guard
                 let regex = regexes.regex(
-                    "jayway:" + flags + "/" + pattern, compile: { JaywayRegex.compile(pattern, flags: flags) })
+                    .init(pattern: pattern, jaywayFlags: flags), compile: { JaywayRegex.compile(pattern, flags: flags) }
+                )
             else { return .error }
             guard let text = subject.regexSubject else { return .false }
             return truth((try? regex.firstMatch(in: text)) != nil)
@@ -415,7 +434,7 @@ enum JaywayValue {
             guard let l = left.jsonArray, let r = right.jsonArray else { return .false }
             return truth(!l.contains { contains(r, JaywayValue($0)) })
         case .size:
-            guard let size = left.size, case .number(let expected, _) = right, let expected = expected.doubleValue
+            guard let size = left.size, case .number(let expected) = right, let expected = expected.doubleValue
             else { return .false }
             return truth(Double(size) == expected.rounded(.towardZero))
         case .empty:
@@ -443,7 +462,7 @@ enum JaywayValue {
     var regexSubject: String? {
         switch self {
         case .string(let s): s
-        case .number(_, let description): description
+        case .number(let number): Self.describe(number)
         case .bool(let b): b ? "true" : "false"
         case .json(let value): value.jsonString
         case .null, .pattern: nil
