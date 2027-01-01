@@ -106,6 +106,25 @@ do {
 }
 ```
 
+With Foundation, `Data` is a collection of bytes: pass it as it is, and make one from the printed bytes.
+
+```swift
+let value = try JSONValue(parsing: data)              // a file or a response body
+let output = Data(value.jsonBytes())
+```
+
+### Putting a value in a query
+
+Text from a user or a file can end the string it is put in and change what the query selects. Interpolate
+`JSONValue.string(_:)`, which prints as a quoted and escaped literal, and add no quotes of your own. It works in both
+dialects, for a compared value and for a member name.
+
+```swift
+let title = "Moby Dick"                               // typed by a user
+try JSONPath("$.store.book[?@.title == \(JSONValue.string(title))].price")   // not '\(title)'
+try JSONPath("$.store[\(JSONValue.string(name))]")    // a member whose name you were given
+```
+
 ### Jayway dialect
 
 ```swift
