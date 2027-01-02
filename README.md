@@ -240,6 +240,9 @@ without Foundation cannot do. Decode a type that holds one from the value's byte
 let link = try JSONDecoder().decode(Link.self, from: Data(value.jsonBytes()))
 ```
 
+If your app or another package also has a `JSONValue`, write `JSONPath::JSONValue` for this one. `JSONPath.JSONValue`
+does not compile, because the module has a type with its own name.
+
 `JSONValueEncoder` leaves a `nil` optional property out, as synthesized `Encodable` conformances ask; set its
 `nilEncoding` to `.null` to write the member as `null` instead, as swift-serialization's macros do.
 
